@@ -7,9 +7,9 @@ Candidate and measured status describe that evidence; they do not close the loca
 Recommendations identify source, licence, integrity, format compatibility and the origin of workload
 evidence rather than treating model names or hosting as a universal quality/safety guarantee.
 
-[PROJECT.md](PROJECT.md#13-runtime-and-resource-policy) owns the current runtime contract.
-The [verbatim user direction](beta-user-direction-2026-10-05.md) requires broad compatible model
-choice using existing upstream infrastructure. Source handling, runtime compatibility and published
+[PROJECT.md](PROJECT.md#13-runtime-and-resource-policy) owns the current runtime contract and
+requires broad compatible model choice using existing upstream infrastructure (see archived
+[5 October 2026 direction](archive/beta-user-direction-2026-10-05.md)). Source handling, runtime compatibility and published
 evidence do not require team measurement of every model before listing, downloading or local use.
 Normal customers do not author execution profiles. Dated prototype qualification records below
 remain evidence, not the local catalogue's admission allowlist.
@@ -199,7 +199,7 @@ this repository may infer modality, provenance or licence from a model name.
 | Observed behaviour | Renders the C07 scan to 3 pages, 1131×1600 px PNG, byte-identical across two runs (2026-09-05) |
 | Output limit | `num_predict` 128 for self-test and comparison runs | Enough for a complete answer with thinking off; keeps a failing run cheap |
 | C03 Chat output limit | `num_predict` 2048, raised from 512 on 2026-09-04 | Longer replies remain bounded; the coordinator records the actual stop reason and distinguishes output and context limits. The Mac context is 8192; the historical comparison settings stay unchanged. |
-| C03 overflow policy | Request fields `truncate: false`, `shift: false` | Verified on macOS with Ollama 0.32.14 and this GGUF: oversized input rejected, generation stopped at 8042 prompt + 150 output = 8192 tokens. See [repair evidence](evaluation.md#53-c03-review-repairs--macos-coordinator-2026-09-04). Ubuntu remains unverified for this policy. |
+| C03 overflow policy | Request fields `truncate: false`, `shift: false` | Verified on macOS with Ollama 0.32.14 and this GGUF: oversized input rejected, generation stopped at 8042 prompt + 150 output = 8192 tokens. See [repair evidence](archive/evaluation-prototype-history.md#53-c03-review-repairs--macos-coordinator-2026-09-04). Ubuntu remains unverified for this policy. |
 | Sampling | `temperature` 0, `seed` 42 for checks | Four runs produced one response SHA-256, so a regression is visible; identity is proven by hash, not inferred from counts |
 | Idle residency | Request field `keep_alive: "10m"`; preparation request uses `"0"` | Keeps recorded warm runs resident; no persistent service-setting change was made |
 | Bind address | `127.0.0.1:11434` | Observed on the coordinator via `lsof`/`netstat` and in the Ubuntu worker's returned socket snapshot |
@@ -207,7 +207,7 @@ this repository may infer modality, provenance or licence from a model name.
 ### Estimated versus measured
 
 The weight-file size is not runtime RAM or VRAM. Observations from 2026-09-03
-are recorded in [evaluation.md §5.1](evaluation.md#51-od-03-runtime-comparison):
+are recorded in [archived evaluation §5.1](archive/evaluation-prototype-history.md#51-od-03-runtime-comparison):
 
 | Device / runtime | Cold TTFT including load | Warm median TTFT | Warm generation |
 |---|---:|---:|---:|
@@ -477,8 +477,8 @@ is not adopted; its developer-preview plugin approach is a research option only
 for a specific proven gap. Do not add it, LangChain, another router model or a
 plugin framework merely because the application is agentic.
 
-The current orchestration decision and LangGraph evaluation criteria are in
-[PROJECT.md](PROJECT.md#70-orchestration-choice-and-alternatives). Keep the existing harness for now.
+The current orchestration baseline is in
+[PROJECT.md](PROJECT.md#70-orchestration-choice-and-alternatives). Keep the existing harness unless a demonstrated need justifies changing it.
 No dedicated orchestrator model is mandatory for obvious routing, and embeddings are required only
 when semantic retrieval is enabled. A workflow framework does not replace the inference runtime.
 
@@ -518,7 +518,7 @@ Two risks still matter:
    default, so an unpinned `keep_alive` turns a "warm" measurement into a cold
    one without saying so.
 
-The [recorded comparison](evaluation.md#51-od-03-runtime-comparison) reused the
+The [recorded comparison](archive/evaluation-prototype-history.md#51-od-03-runtime-comparison) reused the
 same GGUF and the engine bundled with Ollama; it did not install or qualify a
 separate upstream llama.cpp release. On 2026-09-03 the requester retained
 Ollama and explicitly deferred controlled cold-start and Ubuntu direct-engine

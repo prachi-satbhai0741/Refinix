@@ -5,9 +5,9 @@
 Mac test device: **macOS Tahoe 26.7, Apple M5, 16 GB unified memory**.
 This is requester-reported current information, not a fresh system probe. It
 supersedes older Mac inventory for the current walkthrough without rewriting
-historical measurements. See [P01 results](evaluation.md#p01-manual-20260918).
+historical measurements. See [P01 results](archive/evaluation-prototype-history.md#p01-manual-20260918).
 Windows and Linux remain first-Beta desktop requirements; refresh their exact
-profiles during P01. Historical device roles below are not product restrictions.
+profiles during qualification. Historical device roles below are not product restrictions.
 
 
 > **Historical test inventory.** Measurements and device assignments below record
@@ -17,9 +17,9 @@ profiles during P01. Historical device roles below are not product restrictions.
 > is mandatory. The requester confirmed on 2026-09-15 that all four inventoried
 > Windows devices are available; the earlier mention of three was a typo.
 > Availability does not refresh their OS/runtime measurements. Use the
-> [P01 qualification profiles](evaluation.md#initial-qualification-profiles),
+> [P01 qualification profiles](archive/evaluation-prototype-history.md#initial-qualification-profiles),
 > [current acceptance](evaluation.md#production-acceptance)
-> and the [active plan](../tasks.md#numbered-execution-tasks).
+> and the [active plan](../tasks.md).
 
 
 Hardware inventory for the six team devices, collected for **model selection and
@@ -31,7 +31,7 @@ policy.
 - **Status:** All six people supplied inventory, though with incomplete fields. Later C02 output records versions, native inference and model integrity for the macOS coordinator and Ubuntu worker. Tool paths alone on other devices do not prove readiness; this inventory does not track subsequent Kubernetes runtime acceptance.
 - **Rule:** treat every capability and model note below as a **hypothesis** until
   benchmarked on the actual device under
-  [evaluation.md](evaluation.md#5-measurement-plan).
+  [archived measurement plan](archive/evaluation-prototype-history.md#5-measurement-plan).
 
 ---
 
@@ -49,7 +49,7 @@ machines. This is reproduction history, not the Beta support matrix:
 
 **Retired rule:** the prototype kept the four Windows machines off its critical
 path. That exclusion does not apply to Beta 0.1: Windows, macOS and Linux are
-required by the [PRD](prd.md#release-bands). Current Windows runtime support is
+required by the [PRD](archive/prd.md#release-bands). Current Windows runtime support is
 still unverified, not out of scope. The prototype's C08 OCR placement and C07
 prerequisite decisions are historical; the retained
 [qualification script](../scripts/qualify-ocr-worker.ps1) is reproduction tooling,
@@ -114,7 +114,7 @@ adapters for at least the Mac and Vedant.
   on `PATH`. Its version is `0.1.0-dev`, build 1, commit `7e4c0a968`.
   The requester ran the bounded comparison and reported stopping the temporary
   server with Ctrl+C; no additional runtime was installed. See
-  [the binary fingerprint and results](evaluation.md#measured--bundled-engine-on-the-macos-coordinator-2026-09-03).
+  [the binary fingerprint and results](archive/evaluation-prototype-history.md#measured--bundled-engine-on-the-macos-coordinator-2026-09-03).
 - **Installed model** _(measured 2026-09-03)_: one artifact in
   `~/.ollama/models` — `qwen3.5:4b-q4_K_M`, GGUF, `Q4_K_M`, `model_type` 4.7B,
   Apache-2.0 licence layer, 3,389,971,840 B weights (3.2 GB store total),
@@ -122,12 +122,12 @@ adapters for at least the Mac and Vedant.
   re-hashed on this device and matched their content-addressed SHA-256 names.
   Integrity verified. Bounded `/api/chat` inference was subsequently measured
   on this device on 2026-09-03; see
-  [the recorded timings and response hash](evaluation.md#51-od-03-runtime-comparison).
+  [the recorded timings and response hash](archive/evaluation-prototype-history.md#51-od-03-runtime-comparison).
   Output quality remains unverified; Ubuntu's later native inference is
   recorded in its device entry below.
 - **Planning note:** This is the planned **primary workspace + UI** for the
   alpha, not a permanent installation role. The dynamic node model is in
-  [architecture.md](architecture.md#2-installation-and-runtime-responsibilities).
+  [architecture.md](archive/architecture.md#2-installation-and-runtime-responsibilities).
   Unified memory means model weights, KV cache, and the OS all share 16 GB —
   budget conservatively (a Q4 4B model is roughly 3–4 GB, leaving headroom for
   embeddings and the app). Good home for the **core chat/agent model** and
@@ -222,7 +222,7 @@ adapters for at least the Mac and Vedant.
   warm median **0.3369 s**, **10.14 tok/s**. Benchmark GPU output names the runner
   `/usr/local/lib/ollama/llama-server`; follow-up `ps` reports runner RSS
   **2157.4 MiB** and daemon RSS **54.7 MiB**. This corrects the script's misleading
-  `rss_mb: 69.7`. See [timings and memory limits](evaluation.md#measured--ollama-on-the-ubuntu-worker-2026-09-03).
+  `rss_mb: 69.7`. See [timings and memory limits](archive/evaluation-prototype-history.md#measured--ollama-on-the-ubuntu-worker-2026-09-03).
 - **Kubernetes / GPU containers:** `/snap/bin/kubectl` **v1.36.3**, kustomize
   **v5.8.1**; no `k3s` on PATH, service inactive. Driver package
   `nvidia-driver-580-open` **580.173.02-0ubuntu0.24.04.1**, GPU compute capability

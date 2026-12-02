@@ -24,7 +24,7 @@ The alpha implementation deliberately attempts every P0 outcome plus the signatu
 workflow and concurrency outcomes currently labelled P1 in the PRD. This is an
 aggressive execution target, not a silent change to PRD priority labels.
 
-This file turns the [PRD](../prd.md) into an execution order. Product and
+This file turns the [PRD](prd.md) into an execution order. Product and
 security requirements remain owned by the focused documents in
 [docs/README.md](../README.md); this file owns execution chunks, named human
 checkpoints, and integration gates.
@@ -261,7 +261,7 @@ the evidence required to call it complete.
 
 **A gate distinction to settle:** C05's row lists *one real worker-model response*. Step 7e of the handoff produces one **through the worker's runtime adapter inside the Pod**, without opening dispatch. A response through the contract's *public job routes* additionally needs OD-06 pairing and the AF-005 receipt, neither implemented. **Ready Pods plus adapter-level inference is not completed integration.** Whether the gate means the adapter-level response or the dispatched one is a requester decision.
 
-The worker speaks plain HTTP and pinned TLS belongs to OD-06, so C05 keeps the Kubernetes API and the worker NodePort **closed to the LAN** and verifies from the node itself; LAN exposure arrives with pairing. **Reviewer decision, 2026-09-04:** the documented dispatch path is Mac → authenticated worker Service → Redis → executor → Mac, with Redis internal. `nodeport-addresses=127.0.0.1/32` therefore stands for C05, and **C06 must introduce controlled LAN access to 30443** with pairing, certificate pinning, and matching forwarding and firewall controls — see [architecture](../architecture.md) and [security](../security.md).
+The worker speaks plain HTTP and pinned TLS belongs to OD-06, so C05 keeps the Kubernetes API and the worker NodePort **closed to the LAN** and verifies from the node itself; LAN exposure arrives with pairing. **Reviewer decision, 2026-09-04:** the documented dispatch path is Mac → authenticated worker Service → Redis → executor → Mac, with Redis internal. `nodeport-addresses=127.0.0.1/32` therefore stands for C05, and **C06 must introduce controlled LAN access to 30443** with pairing, certificate pinning, and matching forwarding and firewall controls — see [architecture](architecture.md) and [security](../security.md).
 
 The cluster guard covers **6443 and 10250 on both IPv4 and IPv6**. The recorded Mac denial exercised IPv4 6443 only; the 10250 and IPv6 rules were added afterwards and are **not yet proven on hardware**.
 
@@ -373,7 +373,7 @@ C02 decisions are now recorded with upstream provenance:
 [OD-03 runtime](../model-catalog.md#od-03--ollama-is-the-first-runtime),
 [OD-05 model set](../model-catalog.md#31-od-05--the-first-selected-model-set),
 [OD-06 pairing](../security.md#41-od-06--the-prototype-pairing-decision) and
-[OD-08 pins](../architecture.md#81-od-08--resolved-infrastructure-pins). One
+[OD-08 pins](architecture.md#81-od-08--resolved-infrastructure-pins). One
 bounded local inference path is measured on both critical-path devices
 ([evaluation.md §5.1](../evaluation.md#51-od-03-runtime-comparison)).
 

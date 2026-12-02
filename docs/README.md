@@ -10,18 +10,13 @@ stack of overlapping design documents before every implementation task.
 
 Normal agent/developer context order:
 
-1. [`../AGENTS.md`](../AGENTS.md) — how agents work, what needs permission, and how human checkpoints work.
-2. [`PROJECT.md`](PROJECT.md) — the current product, architecture and workflow contract.
-3. [`../tasks.md`](../tasks.md) — the current implementation phase and later phases.
-4. Read **one focused authority only when relevant**:
-   - [`security.md`](security.md)
-   - [`model-catalog.md`](model-catalog.md)
-   - [`releases.md`](releases.md)
+1. [`../AGENTS.md`](../AGENTS.md) — repository-wide agent rules, permissions, Git boundaries, and Refinix invariants.
+2. [`CODEBASE_MAP.md`](CODEBASE_MAP.md) — on-demand technical map of modules, routes, SQLite tables, tests, and known traps.
+3. [`PROJECT.md`](PROJECT.md) — current product, architecture and workflow contract.
+4. [`../tasks.md`](../tasks.md) — active implementation phase and sequencing.
+5. Read **one focused authority only when relevant**: [`security.md`](security.md), [`model-catalog.md`](model-catalog.md), or [`releases.md`](releases.md).
 
-That three-file core (`AGENTS.md` + `PROJECT.md` + `tasks.md`) should answer most implementation
-questions. For the current planning correction, first read the user's full statements in
-[beta-user-direction-2026-10-05.md](beta-user-direction-2026-10-05.md). They are preserved verbatim;
-the report includes the copyable planning handoff and independent-review rubric.
+Plans and project scope evolve over time — treat roadmaps as snapshots, and ask the user for permission before applying small targeted doc updates when work shifts.
 
 Do not preload the entire documentation tree, archives or ledgers unless the current task genuinely
 needs them.
@@ -30,12 +25,13 @@ needs them.
 
 | Document | Role |
 |---|---|
+| [`../AGENTS.md`](../AGENTS.md) | Repository-wide agent rules, protected docs, Git boundaries, and Refinix invariants |
+| [`CODEBASE_MAP.md`](CODEBASE_MAP.md) | On-demand source map of modules, API routes, SQLite schema, CI/test commands, and traps |
 | [`PROJECT.md`](PROJECT.md) | **Current canonical product/architecture/workflow contract** |
 | [`security.md`](security.md) | Focused authority for security, privacy, trust, sandbox, supply chain and sovereignty evidence |
 | [`model-catalog.md`](model-catalog.md) | Focused authority for model manifests, provisioning, selection and qualification |
 | [`releases.md`](releases.md) | Focused authority for installers/packages, GitHub publication, application updates and recovery |
-| [`../tasks.md`](../tasks.md) | Standalone Beta sequence: Phase 1 -> Phase 2 -> local Phase 4 -> Phase 5; Phase 3 and peer acceptance after Beta |
-| [`../AGENTS.md`](../AGENTS.md) | Agent permissions, interaction model, Git rules and implementation behaviour |
+| [`../tasks.md`](../tasks.md) | Active implementation phase and acceptance outcomes |
 | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) | Human branch/review contribution flow |
 
 If a focused authority contradicts `PROJECT.md` at the product level, report the conflict rather
@@ -43,31 +39,17 @@ than silently changing product behaviour. `AGENTS.md` defines the full conflict 
 
 ## Current execution status
 
-The active implementation plan is **Phase 1 — Cross-platform foundation**.
+The active implementation phase is **Phase 5 — Refinix Beta 0.1 publication and device acceptance**.
 
-Phase 1 addresses the existing macOS-first assumptions and establishes portable foundations for the
-selected Windows, macOS and Linux Beta profiles.
+Source work for Phases 1, 2, local Phase 4, and Phase 5 is implemented and Segment 1 native
+qualification passed on hosted Windows, Ubuntu, and macOS runners; physical-device walkthroughs
+remain open on all three platforms (see [`../tasks.md`](../tasks.md) and [`evaluation.md`](evaluation.md)).
 
-It is **only the first phase of the standalone Beta implementation**. The Beta path is:
+Existing distributed mesh/worker source and contracts (`backend/worker/`, `deploy/k3s/`) are
+preserved for reuse as peer-compute and future features evolve. Phase identifiers remain unchanged
+so historical references still resolve.
 
-- Phase 2 — complete standalone Refinix;
-- Phase 4 — local safe execution, recovery and sovereignty proof;
-- Phase 5 — three-OS Beta packaging, qualified in-app updates, acceptance and publication.
-
-Phase 3 — trusted-device mesh, including peer-agent packaging — and the peer-specific part of Phase 4
-are deferred until after Beta 0.1. Preserve their existing source and contracts for reuse. Phase
-identifiers remain unchanged so historical references still resolve.
-
-Agents work by these major sections/outcomes, reuse the existing repository and complete authorised
-work across affected files and callers. Checklist items do not become further task tiers or delegated
-assignments. Do not install a workflow framework or rebuild the application to adopt this approach.
-
-The [runtime contract](PROJECT.md#13-runtime-and-resource-policy) assigns engine versioning and
-qualification to development/release work, with automatic graphical installation checks for
-customers. The [orchestration decision](PROJECT.md#70-orchestration-choice-and-alternatives) keeps
-the current harness; LangGraph remains an unadopted option for a demonstrated need.
-
-See [`../tasks.md`](../tasks.md) for the exact outcomes.
+See [`../tasks.md`](../tasks.md) for active outcomes and [`PROJECT.md`](PROJECT.md#13-runtime-and-resource-policy) for the runtime contract.
 
 ## Protected documentation
 
@@ -86,8 +68,8 @@ If an agent believes a requirement should change, it must first tell the user:
 - which documents would change;
 - the intended execution path.
 
-The normal request/change ledgers under `agent-memory/` are the main exception and may be appended
-according to their own rules without asking for a separate documentation-edit approval.
+`agent-memory/` is frozen read-only history — do not append to it. Capture change context in
+commit bodies and PR descriptions ([`../.github/pull_request_template.md`](../.github/pull_request_template.md)).
 
 ## Evidence and reference material
 
@@ -123,13 +105,15 @@ historical measurement/reproduction question.
 
 ## Legacy compatibility/reference snapshots
 
-The following files are intentionally retained because old links, historical reasoning and detailed
-prototype records may still point to them:
+The following retired or superseded files are preserved under `docs/archive/` for historical
+reference and older links:
 
-- [`prd.md`](prd.md)
-- [`architecture.md`](architecture.md)
-- [`workflows.md`](workflows.md)
-- [`../TechStack.md`](../TechStack.md)
+- [`archive/prd.md`](archive/prd.md)
+- [`archive/architecture.md`](archive/architecture.md)
+- [`archive/workflows.md`](archive/workflows.md)
+- [`archive/TechStack.md`](archive/TechStack.md)
+- [`archive/beta-execution-handoff.md`](archive/beta-execution-handoff.md)
+- [`archive/beta-user-direction-2026-10-05.md`](archive/beta-user-direction-2026-10-05.md)
 
 They are **not part of the normal active authority chain anymore**.
 
@@ -154,16 +138,12 @@ must preserve the distinction between:
 
 Presentation work cannot silently change product requirements.
 
-## Agent memory
+## Agent memory (frozen archive)
 
-`../agent-memory/userprompts.md` and `../agent-memory/agentchangelog.md` are searchable historical
-ledgers.
-
-They are **search-only during normal startup**. Do not read them end-to-end by default. Search by
-specific task term, component, path or known ID only when a past request/change must be recovered.
-
-Historical entries are facts about what was requested or changed at that time; they do not override
-the current user request, `AGENTS.md` or `PROJECT.md`.
+`../agent-memory/userprompts.md` and `../agent-memory/agentchangelog.md` are **frozen read-only historical
+ledgers**. Do not append new entries to them and do not read them end-to-end during startup — search
+them only when recovering past context. Ongoing handoffs belong in structured commit bodies and PR
+descriptions ([`../.github/pull_request_template.md`](../.github/pull_request_template.md)).
 
 ## Documentation rules
 
