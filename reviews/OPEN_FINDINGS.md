@@ -1,11 +1,12 @@
 # Refinix Open Audit Findings (Triage Index)
 
-Compact index of the **72 retained findings (5 P1, 67 P2)** from [`codebase-audit.md`](codebase-audit.md) (baseline commit `e6b9858d880c8200cce6e8a4ca2784190c662f44`).
+Compact index of the **90 retained findings (6 P1, 84 P2)** from [`codebase-audit.md`](codebase-audit.md) (baseline commit `e6b9858d880c8200cce6e8a4ca2784190c662f44`, updated Sessions 25–27 on `aditya`).
 Read the full forensic evidence and exact line references in `codebase-audit.md` only for the specific IDs you are fixing.
 
 > **Withdrawn:** `R01` (post-approval expiry lifetime) is withdrawn pending a product policy decision — do not implement as a bug.
+> **Execution Protocol:** Reason through each finding against live code before editing, pair coupled fixes (`R14`+`R75`, `R12`+`R13`+`R76`, `R71`+`R80`+`R81`), add binary regression tests, and run an end-to-end workflow audit after each batch to catch cross-step workflow regressions.
 
-## 1. P1 Blockers (5)
+## 1. P1 Blockers (6)
 
 | ID | Scope | Summary | Audit Line |
 | :--- | :--- | :--- | ---: |
@@ -14,8 +15,9 @@ Read the full forensic evidence and exact line references in `codebase-audit.md`
 | **R10** | Deferred worker | Recovered worker execution reuses event sequence numbers | L166 |
 | **R12** | Standalone Beta | Public release verification can overwrite arbitrary local files | L185 |
 | **R48** | Standalone Beta | Zero-access directory handles do not pin Windows path components against replacement | L985 |
+| **R74** | Standalone Beta / Windows | Windows Credential Manager passes an unreferenced temporary buffer to `CredWriteW` | L2432 |
 
-## 2. Standalone Beta P2 Findings (49)
+## 2. Standalone Beta P2 Findings (65)
 
 | ID | Summary | Audit Line |
 | :--- | :--- | ---: |
@@ -68,8 +70,24 @@ Read the full forensic evidence and exact line references in `codebase-audit.md`
 | R71 | A model download follows an HTTPS redirect after Cancel was accepted | L1497 |
 | R72 | Saved-conversation search misses non-ASCII case variants | L1565 |
 | R73 | The exported model guide still describes the retired setup and selection policy | L1620 |
+| R75 | macOS Keychain load unconditionally hex-decodes returned tokens (pair fix with R14) | L2441 |
+| R76 | Public release verifier opens and truncates targets before checking HTTPS and misparses `SHA256SUMS` | L2450 |
+| R77 | Six SQLite writers bypass `db.LOCK` on the shared coordinator connection | L2459 |
+| R79 | Markdown renderer allows nested anchor elements and closes 4-backtick code fences early | L2477 |
+| R80 | Model downloads and Hub API calls allocate an unclosed `urllib3.PoolManager` per request and do not auto-resume mid-stream drops | L2500 |
+| R81 | Partial download resume trusts HTTP 206 without validating `Content-Range`, corrupting and discarding multi-GB staged files | L2509 |
+| R82 | Case-sensitive exclusion checks bypass `.env`, `.git`, and credential deny lists on macOS and Windows | L2518 |
+| R83 | Windows update helper leaks process handles on timeout, leaves dirty registry values on rollback, and leaks `CARRIED` env vars on relaunch | L2527 |
+| R84 | Bare `os.replace` and `os.access(..., W_OK)` break Windows update recovery, model promotion, and install-location checks | L2536 |
+| R85 | Concurrent cold-start streams double-hash multi-GB model weights simultaneously in `FileChecks.confirm` | L2545 |
+| R86 | Windows and Debian update preparation skip free-disk-space preflight before copying full installers | L2554 |
+| R87 | Windows release signing corrupts quoted `signtool` arguments and `bundle_build` scans hardcoded `desktop/out` | L2571 |
+| R88 | `documents.capability_summary()` omits supported `.xlsx` and image formats | L2580 |
+| R89 | Native file staging (`stageFromNative`) attaches files into the wrong chat after a conversation switch | L2589 |
+| R90 | `_stop_on_sigterm` leaks both pipe file descriptors on every Windows desktop launch | L2598 |
+| R91 | SSE `onerror` suppresses disconnect indication while a job is running and update-prepare polling aborts on a single fetch blip | L2607 |
 
-## 3. Deferred Worker / K3s P2 Findings (18)
+## 3. Deferred Worker / K3s P2 Findings (19)
 
 | ID | Summary | Audit Line |
 | :--- | :--- | ---: |
@@ -91,3 +109,4 @@ Read the full forensic evidence and exact line references in `codebase-audit.md`
 | R60 | An oversized model popover has no viewport height or internal scrolling bound | L1207 |
 | R61 | Fresh worker package uploads have no aggregate storage admission | L1218 |
 | R62 | Model-free worker validation is advertised as unavailable when inference is unavailable | L1228 |
+| R78 | Worker `/v1/health` and `/v1/capabilities` crash HTTP 500 when Redis is unreachable | L2468 |
