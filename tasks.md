@@ -29,10 +29,9 @@ offline custody default. [evaluation.md](docs/evaluation.md#beta-01-segment-1) r
 the observed results and remaining gates. Device acceptance is open on every platform, so none of
 those phases is complete.
 
-**5 October 2026 direction:** the [full user statements](docs/beta-user-direction-2026-10-05.md) are
-preserved verbatim: broad upstream model choice, existing Ollama reuse, managed llama.cpp,
-lightweight recommendations and automatic local task-to-model routing, without team certification
-of every model/device/version, on the existing foundation, with distribution deferred.
+**5 October 2026 direction (archived):** [historical user direction](docs/archive/beta-user-direction-2026-10-05.md) — broad upstream model choice, existing Ollama reuse, managed llama.cpp,
+lightweight recommendations, and automatic local task-to-model routing without team certification
+of every model/device/version.
 
 **10 October 2026 direction (user):** the public name is **Refinix Beta 0.1** (`0.1.0-beta.N`, a normal
 GitHub release, public build 8); macOS and Windows are published **unsigned** with each OS's warning;
@@ -99,8 +98,7 @@ detail remain in their focused authorities.
 - Reuse upstream infrastructure and published evidence within the Beta scope. Local
   model admission uses actual compatibility and capacity; team measurements are evidence, not a
   general allowlist. Keep graphical setup, a managed engine path and existing Ollama reuse.
-- Keep the current orchestration harness. LangGraph remains a considered option under
-  `docs/PROJECT.md` section 7.0, not a dependency to install or a prerequisite to completing Beta.
+- Keep the current orchestration harness unless a demonstrated need justifies changing it.
 - Windows, macOS and Linux are all required desktop OS families for the Beta direction. Publish
   evidence-backed minimum OS versions/ranges, architectures and backends; record exact tested builds
   separately. Linux initially targets Ubuntu. The project does not promise every computer.
@@ -176,7 +174,7 @@ A manual checkpoint does not create a new phase. Resume the same phase after the
 
 # Phase 1 — Cross-platform foundation
 
-**Status: ACTIVE**
+**Status: SOURCE-IMPLEMENTED & RUNNER-QUALIFIED (PHYSICAL DEVICE ACCEPTANCE PENDING)**
 
 ## Phase 1 outcome
 
@@ -312,10 +310,6 @@ facts first. Run larger probes only when the user authorises them or the simple 
 - Use lightweight hardware facts and published estimates for recommendations, not a mandatory
   optimizer, per-model benchmark or hardware allowlist. Real format/capacity failures stay visible.
 
-**Next planning checkpoint:** the implementation owner inspects current source/callers and proposes
-one coherent plan against the user's verbatim requirements. The user returns that plan for independent
-review. Ask only for genuine new scope/security/host actions; do not re-ask settled model freedom,
-Documents/Code use, automatic assignment or distribution deferral.
 
 ### E. Cross-platform document/image foundation
 
@@ -396,7 +390,7 @@ packaging remain deferred until after Beta.
 
 # Phase 2 — Complete standalone Refinix
 
-**Status: NEXT AFTER PHASE 1**
+**Status: SOURCE-IMPLEMENTED & RUNNER-QUALIFIED (PHYSICAL DEVICE ACCEPTANCE PENDING)**
 
 ## Phase 2 outcome
 
@@ -489,7 +483,7 @@ selected and why, and the receiver can control shared compute.
 
 # Phase 4 — Safe execution, recovery and sovereignty evidence
 
-**Status: LOCAL PATHS AFTER PHASE 2, BEFORE BETA; PEER PATHS AFTER DEFERRED PHASE 3**
+**Status: LOCAL PATHS SOURCE-IMPLEMENTED & RUNNER-QUALIFIED (DEVICE ACCEPTANCE PENDING); PEER PATHS FOLLOW PHASE 3**
 
 ## Phase 4 outcome
 
@@ -525,7 +519,7 @@ observed/enforced evidence.
 
 # Phase 5 — Beta packaging, acceptance and publication
 
-**Status: FINAL PHASE BEFORE BETA 0.1 PUBLICATION**
+**Status: ACTIVE — BETA 0.1 PUBLICATION & DEVICE ACCEPTANCE**
 
 ## Phase 5 outcome
 
@@ -623,7 +617,7 @@ agent framework, Kubernetes on every desktop, or high-availability coordinator f
   device/profile observations.
 - `docs/worker-operations.md` remains the managed Linux/Kubernetes operational runbook.
 - `agent-memory/` remains searchable historical request/change memory.
-- The retired `docs/prd.md`, `docs/architecture.md`, `docs/workflows.md` and `TechStack.md` remain
+- The retired `docs/archive/prd.md`, `docs/archive/architecture.md`, `docs/archive/workflows.md` and `docs/archive/TechStack.md` remain
   compatibility/reference snapshots. Current requirements come from `docs/PROJECT.md`.
 
 Agents must obtain user permission before changing these protected docs, as defined in `AGENTS.md`.

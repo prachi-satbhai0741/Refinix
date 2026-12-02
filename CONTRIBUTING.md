@@ -205,7 +205,7 @@ public repositories only, and moving to a free organisation does not change
 that. So one of these has to happen first:
 
 - make the repository public — free and immediate, but settle
-  [OD-02](docs/prd.md#11-open-decisions) first, since the repo carries
+  [OD-02](docs/archive/prd.md#11-open-decisions) first, since the repo carries
   Apache-2.0
 - the owner upgrades to GitHub Pro
 - transfer to an organisation on GitHub Team

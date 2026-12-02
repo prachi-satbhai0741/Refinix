@@ -110,8 +110,6 @@ playwright-report/
 # List both cases because Linux filesystems are case-sensitive.
 CLAUDE.md
 claude.md
-CODEX.md
-codex.md
 .vscode/
 .idea/
 .claude/

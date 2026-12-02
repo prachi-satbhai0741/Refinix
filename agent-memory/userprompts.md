@@ -2528,3 +2528,334 @@ whose exact form affects scope. Never store secrets or confidential payloads.
 - observed: The user confirmed the website merge and approved beta-publish. Feed signing and deployment succeeded; its hosted live verifier failed with a missing pydantic import.
 - constraints: Preserve immutable packages, production trust/target bytes and user data. Website owner merge and physical-device testing remain human checkpoints; protected documentation and private keys/passphrases stay untouched.
 - linked_changes: [AC-20261013-CPB-LIVE-DEPENDENCIES](agentchangelog.md#ac-20261013-cpb-live-dependencies)
+
+
+<a id="up-20261024-whole-codebase-audit"></a>
+## UP-20261024-WHOLE-CODEBASE-AUDIT — Review the full repository across sessions
+- date: 2026-10-24
+- request: A rigorous vertical and horizontal review of the entire codebase, rather than a diff or uncommitted changes; preserve a record of each session because the audit may span multiple long sessions.
+- authorised: Source inspection and persistent review records.
+- constraints: Review only; do not implement, create review tasks/chats, delegate, execute tests without separate permission, or perform Git/GitHub writes. Protected project documentation and application source remain unchanged.
+- record: [Cumulative audit](../reviews/codebase-audit.md), baseline e6b9858d880c8200cce6e8a4ca2784190c662f44.
+- linked_changes: [AC-20261024-WHOLE-CODEBASE-AUDIT-01](agentchangelog.md#ac-20261024-whole-codebase-audit-01)
+
+
+<a id="up-20261024-audit-rereview"></a>
+## UP-20261024-AUDIT-REREVIEW — Recheck the first review before proceeding
+- date: 2026-10-24
+- request: Re-review the agent's preceding audit before moving to the remaining codebase.
+- authorised: Source-based reassessment of all 17 findings and corresponding review-record updates.
+- constraints: Review only; no implementation, tests, new tasks/chats, delegation or Git/GitHub writes. Preserve prior review history and the remaining audit scope.
+- linked_changes: [AC-20261024-AUDIT-REREVIEW-02](agentchangelog.md#ac-20261024-audit-rereview-02)
+
+
+<a id="up-20261024-audit-continue-github"></a>
+## UP-20261024-AUDIT-CONTINUE-GITHUB — Continue the review alongside the GitHub audit
+- date: 2026-10-24
+- status: recorded; whole-codebase review remains open
+- scope: review, records
+- tags: codebase-audit, review-only, github, documents, native-recovery
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: Continue the remaining full-codebase review and inspect the other agent's massive review visible on GitHub, adjusting coverage and avoiding duplicated findings.
+- constraints: Preserve review-only scope; no implementation, tests, Git/GitHub writes, new review tasks/chats, delegation or live environment changes. Keep a cumulative record across sessions.
+- follow_up_to: UP-20261024-AUDIT-REREVIEW
+- linked_changes: [AC-20261024-AUDIT-CONTINUE-03](agentchangelog.md#ac-20261024-audit-continue-03)
+
+
+<a id="up-20261024-audit-context-pr"></a>
+## UP-20261024-AUDIT-CONTEXT-PR — Re-review both batches and publish blocked review context
+- date: 2026-10-24
+- status: completed for re-review/context publication; full-codebase audit remains open
+- scope: review, records, github
+- tags: codebase-audit, re-review, context-pr, non-mergeable, independent-review
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: Re-review both findings batches again and create a PR as context for the independent reviewing agent before a pass for execution; explicitly make it non-mergeable for now.
+- constraints: Publish findings only; no application implementation or test execution. Current-message Git/GitHub write permission is limited to creating the review context and its merge block; preserve the existing dirty checkout and production branches.
+- follow_up_to: UP-20261024-AUDIT-CONTINUE-GITHUB
+- linked_changes: [AC-20261024-AUDIT-CONTEXT-PR-04](agentchangelog.md#ac-20261024-audit-context-pr-04)
+
+
+<a id="up-20261024-audit-pr-continue"></a>
+## UP-20261024-AUDIT-PR-CONTINUE — Continue the review and write findings in the existing PR
+- date: 2026-10-24
+- scope: review, records, github
+- tags: whole-codebase-audit, review-only, revocation, release-evidence
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: Proceed with the remaining whole-codebase review and write the findings in PR #88 itself.
+- authorised: Static review, cumulative records and updating the existing report-only PR's report, description and conversation. Preserve its draft status and deliberate merge conflict.
+- constraints: No application implementation, tests, live runtimes, installers, device/host changes, merge, new review tasks/chats or delegation. Preserve unrelated dirty files, local Git state and protected documentation.
+- follow_up_to: UP-20261024-AUDIT-CONTEXT-PR
+- linked_changes: [AC-20261024-AUDIT-PR-CONTINUE-05](agentchangelog.md#ac-20261024-audit-pr-continue-05)
+
+
+<a id="up-20261026-audit-resume"></a>
+## UP-20261026-AUDIT-RESUME — Resume the full-source review and PR record
+- date: 2026-10-26
+- scope: review, records, github
+- tags: whole-codebase-audit, review-only, build, packaging, source-provenance
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: Resume the interrupted review and publication under the replacement agent instructions. Finish verification of Session 05 and continue the remaining build/release paths, recording findings in existing PR #88.
+- constraints: No application implementation, tests, downloads, native/live model/device/host actions, merge, new review chats/tasks or delegation. Preserve the existing draft/conflict block and unrelated local state.
+- follow_up_to: UP-20261024-AUDIT-PR-CONTINUE
+- linked_changes: [AC-20261026-AUDIT-RESUME-06](agentchangelog.md#ac-20261026-audit-resume-06)
+
+
+<a id="up-20261027-audit-continue-deep"></a>
+## UP-20261027-AUDIT-CONTINUE-DEEP — Continue the whole-codebase review deeply
+- date: 2026-10-27
+- scope: review, records
+- tags: whole-codebase-audit, review-only, conversation-state, attachments, model-lifecycle
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: "continue with the review deeply / do not compromise on anything"
+- authorised: Continue the existing full-source review and cumulative local records; no implementation or new review tasks. Recovered the prior review scope and checkpoint from the earlier review chat.
+- constraints: Preserve source, protected docs and unrelated dirty records. No tests, application/runtime execution, downloads, installers, device/host changes or delegation. Current message contains no explicit Git/GitHub-write permission, so new findings stay local.
+- follow_up_to: UP-20261026-AUDIT-RESUME
+- linked_changes: [AC-20261027-AUDIT-CONTINUE-07](agentchangelog.md#ac-20261027-audit-continue-07)
+
+
+<a id="up-20261028-audit-continue"></a>
+## UP-20261028-AUDIT-CONTINUE — Continue the cumulative codebase review
+- date: 2026-10-28
+- scope: review, records
+- tags: whole-codebase-audit, review-only, runtime-lifecycle, kubernetes, admission, network-policy
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: "alright continue with the codebase review"
+- authorised: Continue the existing full-source audit and its cumulative local records. Inspect remaining local runtime and retained deployment/validation paths without implementing findings.
+- constraints: Preserve source, protected docs, unrelated dirty records and Git state. No tests, application/runtime execution, downloads, installers, cluster/device/host changes, new review tasks or delegation. No explicit current Git/GitHub-write permission; new findings stay local.
+- follow_up_to: UP-20261027-AUDIT-CONTINUE-DEEP
+- linked_changes: [AC-20261028-AUDIT-CONTINUE-08](agentchangelog.md#ac-20261028-audit-continue-08)
+
+
+<a id="up-20261029-audit-reconcile"></a>
+## UP-20261029-AUDIT-RECONCILE — Check previous reviews and PR creation history
+- date: 2026-10-29
+- scope: review, records, github-read
+- tags: whole-codebase-audit, reconciliation, review-history, publication-gap, pr-inventory
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: "i want you to check all your review you have done till now / i guess you've created alot of prs"
+- authorised: Inspect existing review records and live GitHub PR history; reconcile finding counts, publication, attribution and feedback without creating additional PRs or implementing findings.
+- constraints: Preserve source, protected docs and dirty records. Read-only Git/GitHub access; no PR edit/closure/merge, tests, application/runtime execution, host/device actions or delegation.
+- follow_up_to: UP-20261028-AUDIT-CONTINUE
+- linked_changes: [AC-20261029-AUDIT-RECONCILE-09](agentchangelog.md#ac-20261029-audit-reconcile-09)
+
+
+<a id="up-20261030-audit-continue"></a>
+## UP-20261030-AUDIT-CONTINUE — Continue the full-codebase review
+- date: 2026-10-30
+- scope: review, records, github-read
+- tags: whole-codebase-audit, review-only, dependency-inputs, persistence, code-viewer, accessibility
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: "continue with the full codebase review"
+- authorised: Continue static full-source inspection and existing cumulative local records from the prior coverage checkpoint; preserve the single review-PR approach.
+- constraints: No implementation, protected-doc changes, tests, model/native/browser/Docker execution, downloads, host/device actions, Git/GitHub writes, additional PRs/tasks or delegation. Preserve unrelated dirty state.
+- follow_up_to: UP-20261029-AUDIT-RECONCILE
+- linked_changes: [AC-20261030-AUDIT-CONTINUE-10](agentchangelog.md#ac-20261030-audit-continue-10)
+
+
+<a id="up-20261031-audit-continue"></a>
+## UP-20261031-AUDIT-CONTINUE — Proceed with the cumulative full-codebase review
+- date: 2026-10-31
+- scope: review, records, github-read
+- tags: whole-codebase-audit, review-only, model-metadata, execution-profiles, settings, update-state, recovery
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: "alright proceed"
+- authorised: Continue the existing static full-codebase audit and cumulative local review records from Session 10. Inspect remaining model/profile helpers and coordinator/Settings/update callers, with source-supported findings and counterchecks.
+- constraints: Preserve application source, protected docs, existing dirty records and Git state. No tests, application/import/model/native/browser/DOM/Docker execution, downloads, installer/device/host changes, Git/GitHub writes, additional PRs/tasks or delegation. Earlier publication permission does not authorise a write in this message.
+- follow_up_to: UP-20261030-AUDIT-CONTINUE
+- linked_changes: [AC-20261031-AUDIT-CONTINUE-11](agentchangelog.md#ac-20261031-audit-continue-11)
+
+
+<a id="up-20261031-audit-continue-12"></a>
+## UP-20261031-AUDIT-CONTINUE-12 — Continue the full-codebase audit after Session 11
+- date: 2026-10-31
+- scope: review, records
+- tags: whole-codebase-audit, review-only, coordinator, selftest, model-removal, runtime-leases, disk-freshness, settings
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: "alright continue"
+- authorised: Continue static full-codebase review and the existing cumulative local records, tracing remaining coordinator self-test/status/HTTP handlers through model lifecycle and Settings callers.
+- constraints: Preserve source, protected docs, pre-existing dirty records and Git state. No implementation, tests, application/import/model/runtime/native/browser/DOM/Docker execution, downloads, installer/device/host changes, Git/GitHub writes, additional PRs/tasks or delegation.
+- follow_up_to: UP-20261031-AUDIT-CONTINUE
+- linked_changes: [AC-20261031-AUDIT-CONTINUE-12](agentchangelog.md#ac-20261031-audit-continue-12)
+
+
+<a id="up-20261031-audit-continue-13"></a>
+## UP-20261031-AUDIT-CONTINUE-13 — Continue into shared contracts and platform boundaries
+- date: 2026-10-31
+- scope: review, records, github-read
+- tags: whole-codebase-audit, review-only, windows-containment, sharing-access, contracts, code-service, routing, context-preview
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: "continue"
+- authorised: Continue static full-codebase review and existing cumulative records, tracing remaining coordinator routing/context helpers, shared request contracts, Code-service gaps and platform filesystem boundaries with source and primary semantic evidence.
+- constraints: Preserve source, protected docs, existing dirty records and Git state. No fixes, tests, application imports, model/runtime/native/browser/DOM execution, junction/payload/concurrency fixtures, builds, downloads, installer/device/host changes, Git/GitHub writes, additional PRs/tasks or delegation.
+- follow_up_to: UP-20261031-AUDIT-CONTINUE-12
+- linked_changes: [AC-20261031-AUDIT-CONTINUE-13](agentchangelog.md#ac-20261031-audit-continue-13)
+
+<a id="up-20261031-audit-continue-14"></a>
+## UP-20261031-AUDIT-CONTINUE-14 — Continue with a larger codebase review pass
+- date: 2026-10-31
+- scope: review, records, github-read
+- tags: whole-codebase-audit, review-only, worker, redis, cancellation, transport-bounds, leases, recovery
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: "continue" / "try performing a bit more"
+- authorised: Continue the existing static full-codebase audit with a larger worker/coordinator transport and persistence pass, connected caller/test reads and cumulative review records.
+- constraints: Preserve source, protected docs, dirty records and Git state. No fixes, tests, application imports, model/runtime/native/browser/DOM execution, Redis/Kubernetes/live worker interaction, synthetic fixtures, builds, downloads, installers, device/host changes, Git/GitHub writes, extra PRs/tasks or delegation.
+- follow_up_to: UP-20261031-AUDIT-CONTINUE-13
+- linked_changes: [AC-20261031-AUDIT-CONTINUE-14](agentchangelog.md#ac-20261031-audit-continue-14)
+
+<a id="up-20261031-audit-rereview-15"></a>
+## UP-20261031-AUDIT-REREVIEW-15 — Re-review all reviews recorded today
+- date: 2026-10-31
+- scope: review, records
+- tags: whole-codebase-audit, re-review, source-counterchecks, duplicate-review, severity, evidence-boundaries
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: "re review all your reviews you did today"
+- authorised: Re-review all thirteen findings R43–R55 from today's Sessions 11–14, including R45's additional instance, against source/callers/tests and primary semantics; reconcile findings and existing review records.
+- constraints: Preserve application source, protected docs, dirty records and Git state. No implementation, test/runtime/native/browser/DOM execution, synthetic fixtures, downloads/build/install, host/device changes, Git/GitHub writes, new PR/task/chat or delegation.
+- follow_up_to: UP-20261031-AUDIT-CONTINUE-14
+- linked_changes: [AC-20261031-AUDIT-REREVIEW-15](agentchangelog.md#ac-20261031-audit-rereview-15)
+
+<a id="up-20261104-audit-continue-16"></a>
+## UP-20261104-AUDIT-CONTINUE-16 — Long delegated review and existing PR handling
+- date: 2026-11-04
+- started: 2026-11-03
+- scope: review, records, focused-offline-tests, github-pr
+- tags: whole-codebase-audit, delegated-review, frontend, coordinator, worker, pdfium, paths, model-selection, search, quotas, runtime-binding, provenance
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: "alright perform remaining codebase review / perform a long accurate review / spawn subagents and give them review in chunks while you keep order of things or orchestrate and handle pr"; "Allow focused offline tests"; "continue"
+- authorised: Divide remaining source review among subagents, validate and consolidate findings in the existing cumulative record, run proportionate focused offline checks, and handle the existing review PR #88. Preserve the prior source/fix and acceptance boundaries.
+- constraints: No application-source or protected-doc edits, model/download/installer/native/device/real-worker or host changes, new review PR/task/chat, source commit/push or merge. Keep existing dirty records and Git identity/index; publish review continuation through #88's description/discussion.
+- follow_up_to: UP-20261031-AUDIT-REREVIEW-15
+- linked_changes: [AC-20261104-AUDIT-CONTINUE-16](agentchangelog.md#ac-20261104-audit-continue-16)
+
+<a id="up-20261104-audit-continue-17"></a>
+## UP-20261104-AUDIT-CONTINUE-17 — Continue desktop, operator and dependency review
+- date: 2026-11-04
+- scope: review, records, focused-offline-tests
+- tags: whole-codebase-audit, delegated-review, desktop-lifecycle, attachment-intake, release-flow, benchmark-timeout, dependency-provenance
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: "alright continue"
+- authorised: Continue the existing cumulative review, delegated chunks and proportionate focused offline checks under the previously defined test permission. Check new findings against callers, existing guards/tests and prior IDs.
+- constraints: Preserve application source, protected docs and dirty records. No live/native/model/device/worker/service or host changes, installs, artifact downloads, source commits/pushes, merge or new PR/task/chat. The supplied AGENTS.md requires current-message Git/GitHub write permission; prepare this session's publication locally, without posting.
+- follow_up_to: UP-20261104-AUDIT-CONTINUE-16
+- linked_changes: [AC-20261104-AUDIT-CONTINUE-17](agentchangelog.md#ac-20261104-audit-continue-17)
+
+<a id="up-20261105-audit-publish-17"></a>
+## UP-20261105-AUDIT-PUBLISH-17 — Publish prepared Session 17 review updates
+- date: 2026-11-05
+- scope: review-records, github-pr
+- tags: whole-codebase-audit, session17, pr88, publication, exact-readback
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: "yes publish"
+- authorised: Publish the already prepared Session 17 continuation and PR description to existing PR #88, then verify exact content and preserved PR state.
+- constraints: Review context only; no application-source/protected-doc edits, source commit/push, branch/ref/state change, merge or new PR. Preserve existing dirty records and Git identity/index.
+- follow_up_to: UP-20261104-AUDIT-CONTINUE-17
+- linked_changes: [AC-20261105-AUDIT-PUBLISH-17](agentchangelog.md#ac-20261105-audit-publish-17)
+
+<a id="up-20261105-audit-continue-18"></a>
+## UP-20261105-AUDIT-CONTINUE-18 — Delegate measured review gaps and update existing PR
+- date: 2026-11-05
+- scope: review, records, focused-offline-tests, github-pr
+- tags: whole-codebase-audit, delegated-review, measured-coverage, packaging, workflows, sandbox-freshness, public-verification
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: "alright proceed with the review chunk / spawn subagents assign them tasks / and update the pr accordingly"
+- authorised: Assign separate measured-gap chunks to subagents, validate/integrate findings and source coverage, continue proportionate focused offline checks within the existing permission, and publish the continuation/update description in existing PR #88.
+- constraints: Review only; preserve application source/protected docs, existing dirty records and Git state. No source commit/push, merge, new PR/user-owned chat, dependency installation, model/artifact download, actual native/device/runtime/worker/probe/service/deployment or host change. GitHub publication is explicitly authorised; fake child-process test harnesses remain distinct from actual runtime/service execution.
+- follow_up_to: UP-20261105-AUDIT-PUBLISH-17
+- linked_changes: [AC-20261105-AUDIT-CONTINUE-18](agentchangelog.md#ac-20261105-audit-continue-18)
+
+<a id="up-20261105-audit-continue-19"></a>
+## UP-20261105-AUDIT-CONTINUE-19 — Continue remaining review efficiently
+- date: 2026-11-05
+- scope: review, records, delegated-review, focused-offline-checks
+- tags: whole-codebase-audit, efficient-review, remaining-tests, helper-recovery, reference-uncertainty, cancellation
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: "alright continue with the remaining review / maintain a efficient review / got 36% of 100% of 5 hour limit remaining"; follow-up "continue"
+- authorised: Continue remaining review with the established delegation and focused offline-check permissions; prioritise concrete leads and avoid redundant suite runs. The remaining-limit statement is user-provided context, not an independently measured account quota.
+- constraints: Review only; preserve source/protected docs/dirty records and Git identity/index. No broad native/device/model/runtime/worker/network/service/installer/host action, dependency installation, source commit/push, merge, new PR/chat or global-memory update. Current messages do not grant new explicit GitHub-write permission under AGENTS.md section4; prepare publication locally.
+- follow_up_to: UP-20261105-AUDIT-CONTINUE-18
+- linked_changes: [AC-20261105-AUDIT-CONTINUE-19](agentchangelog.md#ac-20261105-audit-continue-19)
+
+<a id="up-20261105-audit-publish-19"></a>
+## UP-20261105-AUDIT-PUBLISH-19 — Publish Session 19 and save next-chat memory
+- date: 2026-11-05
+- scope: review-records, github-pr, requested-memory-update
+- tags: whole-codebase-audit, session19, pr88, publication, memory-handoff
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: "yes and add that to memory i'll continue with the review in next chat"
+- authorised: Publish the already prepared Session19 comment/description to existing PR88, verify exact content/state, and add one memory handoff note for next-chat continuation.
+- constraints: Review context only; no application-source/protected-doc edits, source commit/push, merge, branch/ref/state change or new PR/chat. Add only one new note in the designated global memory notes directory; do not edit existing memory files. Preserve dirty records and Git identity/index.
+- follow_up_to: UP-20261105-AUDIT-CONTINUE-19
+- linked_changes: [AC-20261105-AUDIT-PUBLISH-19](agentchangelog.md#ac-20261105-audit-publish-19)
+
+<a id="up-20261105-audit-continue-20"></a>
+## UP-20261105-AUDIT-CONTINUE-20 — Resume review from Session 19
+- date: 2026-11-05
+- scope: review, records, focused-offline-checks
+- tags: whole-codebase-audit, session20, remaining-tests, unicode-search
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: “Continue the Refinix review from Session 19”; follow-up “Allow focused offline checks”.
+- authorised: Continue the cumulative source review and use focused offline pure/fake/temp-data checks; preserve prior findings and review-only scope.
+- constraints: Single agent under current instructions. No application-source/protected-doc changes, Git/GitHub writes, source commit/push, merge, new PR/chat, installations/downloads, live runtime/model/device/worker/network/service/host action or global-memory update.
+- follow_up_to: UP-20261105-AUDIT-PUBLISH-19
+- linked_changes: [AC-20261105-AUDIT-CONTINUE-20](agentchangelog.md#ac-20261105-audit-continue-20)
+
+<a id="up-20261106-audit-continue-21"></a>
+## UP-20261106-AUDIT-CONTINUE-21 — Continue website and reference review
+- date: 2026-11-06
+- scope: review, records, focused-offline-checks
+- tags: whole-codebase-audit, session21, website-export, model-guidance, reading-inventory
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: “alright continue”
+- authorised: Continue the cumulative review and existing focused offline pure/fake/temporary-data checks; finish remaining website/design/reference inspection and validate concrete leads.
+- constraints: Review only, single agent. Preserve source, protected docs, prior findings and dirty records. No Git/GitHub write, source commit/push, publication, new PR/chat, installation/download, live runtime/model/native/browser/device/worker/network/service/host action or global-memory update.
+- follow_up_to: UP-20261105-AUDIT-CONTINUE-20
+- linked_changes: [AC-20261106-AUDIT-CONTINUE-21](agentchangelog.md#ac-20261106-audit-continue-21)
+
+<a id="up-20261106-audit-plan-22"></a>
+## UP-20261106-AUDIT-PLAN-22 — Prioritise the review for implementation handoff
+- date: 2026-11-06
+- scope: review-records, prioritisation, planning-only
+- tags: whole-codebase-audit, session22, repair-plan, implementation-handoff
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: “alright continue / do not fix only plan and priortize / claude is the one to understand and fix the issues”
+- authorised: Prepare a prioritised, evidence-bounded repair/verification handoff for the implementing agent; map all retained findings to coherent outcomes and preserve policy/native-evidence holds.
+- constraints: No application fixes or test execution, protected-doc edits, Git/GitHub writes, source commit/push, external message, publication, new PR/chat/handoff file, delegation, installation/download, live/native/model/runtime/device/worker/service/host action or global-memory update. Preserve prior findings, existing source and dirty records.
+- follow_up_to: UP-20261106-AUDIT-CONTINUE-21
+- linked_changes: [AC-20261106-AUDIT-PLAN-22](agentchangelog.md#ac-20261106-audit-plan-22)
+
+<a id="up-20261106-audit-publish-23"></a>
+## UP-20261106-AUDIT-PUBLISH-23 — Publish all remaining review context and Windows feedback
+- date: 2026-11-06
+- scope: review-records, existing-github-pr-publication, user-reported-windows-triage
+- tags: whole-codebase-audit, session23, sessions20-22, pr88, handoff, windows-first-run
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: “publish them so that claude can read everything required”; Windows website download/app loading/response felt slow, terminals repeatedly flashed after Start Ollama, but a response eventually worked.
+- follow_up_facts: User reports an older HP Victus/RTX2050 and guesses4or6GBVRAM(unverified); download from Refinix website, exact package/Windows/RAM/CPU/model unknown. User clarifies25+minutes is an estimate for Windows installer download, not an exact timing. Flashing windows were too brief to read; whether they continued after readiness unknown.
+- authorised: Publish Sessions20–22 and the implementing-agent plan to existing review PR88; include bounded Windows field observations/diagnostic priorities; update PRdescription and verify readback.
+- constraints: Review/publication only. No application fixes/tests, source commit/push, merge, branch/ref/release/feed change, new PR/chat, protected-doc edit, installer/model download, live/native/runtime/device/host operation, external direct message, delegation or global-memory update. Preserve existing report/ledgers and draft/conflict merge guard.
+- follow_up_to: UP-20261106-AUDIT-PLAN-22
+- linked_changes: [AC-20261106-AUDIT-PUBLISH-23](agentchangelog.md#ac-20261106-audit-publish-23)
+- continuation: 2026-11-08 “continue” resumes receipt/final verification after successful publication; no new Git/GitHub write, implementation or native/device action requested or required.
+
+<a id="up-20261108-audit-cold-24"></a>
+## UP-20261108-AUDIT-COLD-24 — Publish size assessment and independently audit the entire PR
+- date: 2026-11-08
+- scope: review-records, existing-pr-publication, explicit-fresh-context-subagent-review
+- tags: pr88, session24, repository-size, cleanup-assessment, independent-review
+- paths: reviews/codebase-audit.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: “add this in the pr 88 / include everything in pr 88 so that claude only has to review the pr 88”; after publication spawn a subagent with no context to audit the entire PR88 like a cloud reviewer.
+- authorised: Publish the complete size/cleanup assessment and reading-map update in existing PR88, then launch one fresh-context independent subagent review of the complete PR and retain/publish the result in that same review context.
+- constraints: No fixes/deletions, application tests/imports/live/native/device/model/runtime/host actions, protected-doc edits, source commit/push, merge, branch/ref/release/feed change, new PR/chat or global-memory update. Current explicit delegation overrides the normal no-subagent rule for this one audit only; no further delegation. Preserve prior records and unrelated dirty state.
+- follow_up_to: UP-20261106-AUDIT-PUBLISH-23
+- linked_changes: [AC-20261108-AUDIT-COLD-24](agentchangelog.md#ac-20261108-audit-cold-24)
+
+<a id="up-20261112-distributed-plan"></a>
+## UP-20261112-DISTRIBUTED-PLAN — Plan graphical trusted-device architecture
+- date: 2026-11-12
+- scope: documentation-only architecture/execution plan and new pull request
+- tags: distributed, post-beta-phase3, discovery, pairing, connected-models, auto-routing
+- paths: docs/plans/distributed-architecture-initial-plan.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: Plan Bluetooth-style discovery of Refinix installations on one LAN/hotspot without Internet, receiver-approved pairing, changing IP addresses, local/connected model views and Auto. Treat the UI analogy as provisional; include dependencies and reasoning.
+- authorised: Create the plan and a separate PR (requested number 89 if assigned by GitHub); use web research and subagents to review alignment. Builder/model/subscription choices remain undecided.
+- constraints: No application implementation, dependency installation, model/runtime/device checks, deployment or merge. Preserve existing source, protected authorities and unrelated dirty audit records.
+- linked_changes: [AC-20261112-DISTRIBUTED-PLAN](agentchangelog.md#ac-20261112-distributed-plan)

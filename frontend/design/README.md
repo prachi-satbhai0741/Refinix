@@ -14,7 +14,7 @@ stream, and nothing shown here is a measurement.
 These are visual references, including website and onboarding concepts, not the
 shipped app or measured capabilities. Persistent Settings → Models uses the
 [same lifecycle after onboarding](../../docs/model-catalog.md#persistent-model-management).
-Website/download and PPT labels follow [PRD release bands](../../docs/prd.md#release-bands);
+Website/download and PPT labels follow [PRD release bands](../../docs/archive/prd.md#release-bands);
 only [P14 publication acceptance](../../docs/releases.md#beta-01-publication) enables
 a real Beta download. Keep the architecture vision visible and its evidence status
 explicit. Existing dated visual decisions below remain reference history.
@@ -222,7 +222,7 @@ Each surface is drawn from a specific workflow, not invented:
 
 | Surface | Source |
 |---|---|
-| Chat | [workflows.md](../../docs/workflows.md) §4 |
+| Chat | [workflows.md](../../docs/archive/workflows.md) §4 |
 | Documents | §5 — `inspection_report_to_approval_note` |
 | Code | §6 — `repository_request_to_validated_patch` |
 | Control Center | §10 — all eight required groups |
@@ -571,7 +571,7 @@ from 8187px to 7538px at 1440.
 behind the bar.
 
 Fonts load from Google Fonts in this reference. **A shipped offline build must
-self-host them**, since [product invariant 1](../../docs/prd.md) forbids the
+self-host them**, since [product invariant 1](../../docs/archive/prd.md) forbids the
 runtime depending on public network access. IBM Plex and Spectral are both
 SIL OFL 1.1.
 
@@ -594,7 +594,7 @@ contract in [backend/contracts/v1.py](../../backend/contracts/v1.py):
   carries an `Approval.action`. No page here invents a state the coordinator
   cannot emit.
 - **The routing decision stays visible and overridable**, per
-  [docs/prd.md §5](../../docs/prd.md).
+  [docs/archive/prd.md §5](../../docs/archive/prd.md).
 
 ## Verification performed
 
