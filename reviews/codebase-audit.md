@@ -10,9 +10,9 @@
 - Expected load: one local desktop user, potentially concurrent chats/jobs and background operations. Deferred workers and managed deployment remain in scope, with their product status distinguished from Beta.
 - A finding requires a concrete trigger, reachable code path, observable consequence, exact source references and a minimal correction recommendation. Static evidence is not a runtime reproduction.
 
-## Current checkpoint — Session 24 published assessment and completed independent PR audit
+## Current checkpoint — Session 27 desktop shell, packaging, documents & frontend audit (R87–R91 added)
 
-**72 retained source mechanisms: 5 P1 and 67 P2; R01 remains withdrawn/needs policy evidence.** The requested single fresh-context subagent audited the full PR and supports every retained mechanism at its stated conditions, with zero retained rejections: [original independent audit](https://github.com/prachi-satbhai0741/Refinix/pull/88#issuecomment-6720704729). Its one P2 publication gap was missing reading-coverage provenance; the published [records/method](https://github.com/prachi-satbhai0741/Refinix/pull/88#issuecomment-6720728845) and [normalized manifest/attribution/history](https://github.com/prachi-satbhai0741/Refinix/pull/88#issuecomment-6720734767) **fully resolve that gap**, independently rechecked from public inputs in the [separate follow-up](https://github.com/prachi-satbhai0741/Refinix/pull/88#issuecomment-6720824893). A nonblocking P3 remains in the counting script's unused raw-attribution metadata; counts and selected witnesses are unaffected. The [size/cleanup assessment](https://github.com/prachi-satbhai0741/Refinix/pull/88#issuecomment-6720520876) publishes all 383 tracked paths, 113,325 physical source lines, the 617-line working-tree/pinned-commit ledger distinction and 7,308 lines of archive/consolidation candidates; no safe-deletion or useless-runtime-code percentage is established. Recorded physical reading remains 118,208/118,208 lines across the fixed 301-file scope, distinct from correctness, historic test execution and native/device/release acceptance. No application fix, deletion or new application test ran. PR #88's description links the complete handoff, Windows field observations, assessment, independent verdict and provenance response. Fresh readback on 8 November 2026 confirms 17 discussion entries, an 11,915-character description, unchanged title/refs/open/draft/unmerged/nonmergeable guard, three commits and one historical Session 06 report-file diff. Start with the original independent audit, its follow-up and Session 22 plan; later receipts supersede historical local-only notices.
+**90 retained source mechanisms: 6 P1 and 84 P2; R01 remains withdrawn/needs policy evidence.** Session 27 (2 December 2026) audited `desktop/shell.py`, `desktop/build.py`, `backend/coordinator/{docflow,documents,pdfrender,ocr}.py`, and `frontend/app/app.js`, appending five additional defects (`R87`–`R91`, all Standalone Beta P2; see Session 27 below). *Prior Session 26 checkpoint:* **85 retained source mechanisms: 6 P1 and 79 P2 (`R80`–`R86` added).** *Prior Session 25 checkpoint:* **78 retained source mechanisms: 6 P1 and 72 P2 (`R74`–`R79` added).** *Prior Session 24 checkpoint:* **72 retained source mechanisms: 5 P1 and 67 P2; R01 remains withdrawn/needs policy evidence.** The requested single fresh-context subagent audited the full PR and supports every retained mechanism at its stated conditions, with zero retained rejections: [original independent audit](https://github.com/prachi-satbhai0741/Refinix/pull/88#issuecomment-6720704729). Its one P2 publication gap was missing reading-coverage provenance; the published [records/method](https://github.com/prachi-satbhai0741/Refinix/pull/88#issuecomment-6720728845) and [normalized manifest/attribution/history](https://github.com/prachi-satbhai0741/Refinix/pull/88#issuecomment-6720734767) **fully resolve that gap**, independently rechecked from public inputs in the [separate follow-up](https://github.com/prachi-satbhai0741/Refinix/pull/88#issuecomment-6720824893). A nonblocking P3 remains in the counting script's unused raw-attribution metadata; counts and selected witnesses are unaffected. The [size/cleanup assessment](https://github.com/prachi-satbhai0741/Refinix/pull/88#issuecomment-6720520876) publishes all 383 tracked paths, 113,325 physical source lines, the 617-line working-tree/pinned-commit ledger distinction and 7,308 lines of archive/consolidation candidates; no safe-deletion or useless-runtime-code percentage is established. Recorded physical reading remains 118,208/118,208 lines across the fixed 301-file scope, distinct from correctness, historic test execution and native/device/release acceptance. No application fix, deletion or new application test ran. PR #88's description links the complete handoff, Windows field observations, assessment, independent verdict and provenance response. Fresh readback on 8 November 2026 confirms 17 discussion entries, an 11,915-character description, unchanged title/refs/open/draft/unmerged/nonmergeable guard, three commits and one historical Session 06 report-file diff. Start with the original independent audit, its follow-up and Session 22 plan; later receipts supersede historical local-only notices.
 
 ### Independent reviewer: start here
 
@@ -2416,3 +2416,203 @@ The final body-only PR description is 11,915 characters and links all five new p
 Implementation context is now accessible from PR #88 alone, with dated findings, source links, plan, footprint candidates, Windows observations, independent dispositions, normalized reading provenance and the remaining P3 limitation. This publication does not authorise deletion, resolve R01 policy, establish old test execution, diagnose the friend's machine or qualify an installer/device/release. Final local record/source-preservation checks follow below.
 
 Observed final checks passed on 8 November 2026: five exact unique published bodies and the 11,915-character description, all 12 older comment bodies preserved, all reading-map links and PR title/refs/open/draft/unmerged/nonmergeable/three-commit/one-file guard unchanged. The original independent report's hash/verbatim body, 73 unique dispositions (72 accepted source mechanisms,5 P1/67 P2,R01 policy hold), separate follow-up and visible P3 note match the publication. All 383 frozen inventory sizes/counts outside the disclosed changing ledgers and the 22/7,308 candidate totals passed; current, frozen and public-replay coverage groups/per-file ranges match at 301 files/118,208 lines. Sessions01–24/R01–R73, all72planIDs, new ledger anchors/headings, whitespace/final newlines and `git diff --check` passed. Prior Session01–23 bodies and pre-task ledger prefixes were preserved. Exact dirty paths, empty index, `aditya`, HEAD and source tree match the pre-task snapshot. Source-only count replay, historical delta validation and independent recheck are metadata verification, not new application tests. Final payload/readback evidence is under `/private/tmp/refinix-publication-session24`; coverage snapshot `/private/tmp/refinix-review-coverage-session24.json`. No application fix, deletion, native/device action, additional agent, source commit/push or protected-document/global-memory change occurred.
+
+## Session 25 — 2 December 2026 — Cross-model forensic audit and missed defects (R74–R79)
+
+Requested: independently challenge the existing 72 retained findings against live source on `aditya` (`747dbbc`, application source tree identical to `e6b9858d880c8200cce6e8a4ca2784190c662f44`) and identify any defects missed by Sessions 01–24 so the implementing agent has complete context before starting new feature work. Review only; no application source changes, test runs or Git writes performed during this audit pass.
+
+### Meta-review of Sessions 01–24
+
+- Spot-checks of high-impact mechanisms (`R02`, `R07`, `R11`, `R12`, `R13`, `R14`, `R48`, `R49`) confirm all are still present in live source, and Session 22's six-group execution order remains sound.
+- **R01** remains withdrawn pending an explicit product policy decision on post-approval expiry lifetime; do not implement it as a bug.
+- **R48 (P1, `winfs.py`)** is confirmed in source (`METADATA_ONLY` + `SHARE_READ_WRITE` on ancestor directory handles), but remains a conditional Windows-only boundary issue requiring concurrent filesystem mutation and native Windows verification; keep it scoped to its own Windows-verified PR rather than blocking macOS/Linux standalone batches.
+- **R14 + R75 paired fix constraint:** fixing `R14` (`Keychain.store` in `backend/coordinator/credentials.py`) to stop storing hex via `-X` will silently corrupt tokens on read unless paired with `R75` (`Keychain.load` unconditionally runs `bytes.fromhex()`).
+- **Clean counterchecks confirmed:** zero `innerHTML` sinks in `frontend/app/`, strict `Host`/`Origin`/`Sec-Fetch-Site` local CSRF checks in `backend/coordinator/server.py:4181-4190`, and sound offline TUF chain verification in `backend/coordinator/tuf_offline.py`.
+
+### R74 — P1 — Windows Credential Manager passes an unreferenced temporary buffer to `CredWriteW`
+
+- Exposure: Windows credential storage (`CredentialManager.store`) whenever Refinix stores a pairing/worker secret on Windows.
+- Source: `backend/coordinator/credentials.py:294-302`.
+- Trigger: store any credential via `CredentialManager.store(account, secret)` on Windows.
+- Evidence: `record.CredentialBlob = ctypes.cast(ctypes.create_string_buffer(blob, len(blob)), ctypes.POINTER(ctypes.c_char))` constructs a temporary `ctypes` buffer inline without binding it to a local variable. Assigning the `ctypes.cast` pointer to a `Structure` pointer field copies the raw address without keeping the underlying buffer object alive, so CPython can reclaim the memory before `advapi.CredWriteW(ctypes.byref(record), 0)` reads `record.CredentialBlob`.
+- Consequence: use-after-free on Windows — `CredWriteW` may persist freed/corrupted bytes (breaking subsequent authentication) or trigger an access violation.
+- Minimal correction recommendation: bind `buf = ctypes.create_string_buffer(blob, len(blob))` to a local variable before casting so the buffer stays alive across `advapi.CredWriteW`. Verify with a unit test that forces `gc.collect()` before a mocked `CredWriteW` inspects `CredentialBlob[:CredentialBlobSize]` and asserts exact `blob` bytes.
+
+### R75 — P2 — macOS Keychain load unconditionally hex-decodes returned tokens
+
+- Exposure: macOS credential storage (`Keychain.load`), directly coupled to `R14` (`Keychain.store`).
+- Source: `backend/coordinator/credentials.py:165-170`.
+- Trigger: load any stored secret whose raw UTF-8 value happens to be valid even-length ASCII hex (for example a hex token), or load a non-hex value after `R14` stops writing via `security ... -X <hex>`.
+- Evidence: `Keychain.load` unconditionally attempts `bytes.fromhex(value).decode("utf-8")` and only falls back to `value` on `ValueError` or `UnicodeDecodeError`.
+- Consequence: valid hex tokens are silently double-decoded into corrupted bytes/strings on read, and a standalone fix to `R14` breaks token round-trips.
+- Minimal correction recommendation: coordinate with `R14` using an explicit encoding prefix/marker or native `SecItemCopyMatching` returning raw bytes, with safe one-way migration only for legacy hex-encoded entries. Verify with a round-trip test storing a valid ASCII-hex token (e.g. `"61626364"`) and asserting it loads back verbatim.
+
+### R76 — P2 — Public release verifier opens and truncates targets before checking HTTPS and misparses `SHA256SUMS`
+
+- Exposure: operator public-release verification script (`scripts/verify_public.py`), companion to `R12` and `R13`.
+- Source: `scripts/verify_public.py:53-66,91-93`.
+- Trigger: pass a non-HTTPS download URL (or redirect chain starting over `http://`) to `download()`, or verify a standard `sha256sum` file containing binary-mode `*filename` entries, comments or blank/malformed lines.
+- Evidence: `download()` calls `opener.open(request, ...)` and `open(target, "wb")` before checking `final.startswith("https://")`, never rejecting a non-HTTPS initial URL before connecting and truncating `target`. Separately, `sums = dict((line.split()[1], line.split()[0]) ...)` retains the leading `*` on binary-mode `sha256sum` lines (causing filename lookup mismatches) and raises `IndexError` on lines with fewer than two whitespace-separated tokens.
+- Consequence: a non-HTTPS URL initiates plaintext network traffic and truncates/creates the local target file before failing; valid standard `SHA256SUMS` files fail verification or crash the verifier.
+- Minimal correction recommendation: validate `url.startswith("https://")` before opening the network request or target file (and write to a temp file inside the verified destination directory per `R12`), and parse `SHA256SUMS` by stripping an optional leading `*` on the filename token while rejecting malformed lines explicitly. Verify with tests passing an `http://` URL (asserting `target` is never created) and parsing `*Refinix.zip` plus malformed/comment lines.
+
+### R77 — P2 — Six SQLite writers bypass `db.LOCK` on the shared coordinator connection
+
+- Exposure: standalone coordinator under concurrent HTTP/SSE requests on `ThreadingHTTPServer` using the single shared `sqlite3.Connection` (`check_same_thread=False`).
+- Source: `backend/coordinator/db.py:961` (`rename_chat`), `972` (`set_pinned`), `985` (`delete_chat`), `1083` (`set_draft`), `1099` (`clear_draft_if_matches`), `1735` (`set_conversation_repo`).
+- Trigger: concurrent browser autosave (`set_draft`), chat metadata updates, or Code repo binding executing at the same time as any `@serialized` writer (`add_message`, `append_event`, `set_attempt_state`, etc.).
+- Evidence: all six functions open `with conn:` directly without the `@serialized` decorator (`db.LOCK`). `set_draft` is triggered repeatedly during typing while background streaming or job-state threads hold transactions on the same connection.
+- Consequence: interleaved transactions on a shared SQLite connection can raise `sqlite3.OperationalError: cannot start a transaction within a transaction` or prematurely commit another thread's partial transaction.
+- Minimal correction recommendation: decorate all six functions with `@serialized` (and audit unlocked shared-connection readers in the same pass). Verify with a multi-threaded stress test running concurrent `set_draft` and `add_message` calls over 500 operations with zero `sqlite3.OperationalError`.
+
+### R78 — P2 — Worker `/v1/health` and `/v1/capabilities` crash HTTP 500 when Redis is unreachable
+
+- Exposure: deferred worker HTTP API (`backend/worker/app.py`).
+- Source: `backend/worker/app.py:303-307`.
+- Trigger: call `/v1/health` or `/v1/capabilities` while `_receipt_backend` is configured and Redis experiences a transient connection or command error.
+- Evidence: `_node()` calls `_receipt_backend.active_attempts(relationship_id)` inside a list comprehension without catching `dispatch.DispatchError`, directly contradicting the comment at lines 300–302 stating that `queue_depth` stays `None` when Redis cannot be observed.
+- Consequence: a transient Redis blip turns health and capability probes into unhandled HTTP 500 responses instead of reporting `queue_depth: null`.
+- Minimal correction recommendation: wrap the `_receipt_backend.active_attempts(...)` loop in `try ... except dispatch.DispatchError: active = None`. Verify with a unit test injecting a failing Redis receipt backend and asserting `/v1/health` returns HTTP 200 with `queue_depth: null`.
+
+### R79 — P2 — Markdown renderer allows nested anchor elements and closes 4-backtick code fences early
+
+- Exposure: standalone Chat and Documents rendered output in `frontend/app/markdown.js`.
+- Source: `frontend/app/markdown.js:55-68,208-216`.
+- Trigger: model output containing nested markdown links (`[outer [inner](https://b.com)](https://a.com)`) or a 4-backtick fenced code block wrapping an inner 3-backtick markdown snippet.
+- Evidence: link parsing recursively calls `appendInline(a, label)` without disallowing nested links, producing invalid nested `<a>` elements in the DOM. Separately, the fenced code parser matches the closing fence using `fence[1][0].repeat(3)` instead of the opening fence's actual character count (`fence[1].length`).
+- Consequence: invalid nested anchor DOM breaks click/focus semantics, and outer 4-backtick code blocks displaying markdown examples split prematurely into broken prose and stray code blocks.
+- Minimal correction recommendation: pass an `inLink` flag (or plain-text/non-link inline mode) when rendering link labels so nested `<a>` elements are never emitted, and require closing fences to have at least the opening fence's run length (`fence[1].length`). Verify with DOM rendering tests asserting zero `a a` descendants and single-block rendering of a 4-backtick block containing a 3-backtick fence.
+
+### Cumulative total (Session 25)
+
+Cumulative total: **78 retained findings (6 P1, 72 P2)** — 6 P1, 53 Standalone Beta P2, 19 Deferred Worker/K3s P2; `R01` remains withdrawn/policy hold. Execution-batch placement relative to Session 22: fold `R77` into Group 1 (local safety/DB concurrency), `R76` into Group 3 (alongside `R12`/`R13`), `R79` into Group 2 (Chat/Documents/Code correctness), and `R74`, `R75` (paired with `R14`), and `R78` into Group 6 (credentials and worker/peer hardening).
+
+## Session 26 — 2 December 2026 — Deep download-latency, cold-start & OS-compatibility audit (R80–R86)
+
+Requested: go deeper into download latency, partial-resume handling, cold-start performance, and cross-OS (macOS/Windows/Linux) compatibility bugs on `aditya` (`747dbbc`), and record clear handoff expectations so the implementing agent reasons through each finding independently, fixes cautiously with targeted regressions, and runs an end-to-end workflow audit to catch cross-step workflow regressions. Review only; no application source edits, test runs or Git writes performed.
+
+### Implementing-agent protocol (for Fable 5.2 / Opus 5.5)
+
+- **Reason before patching:** treat every `R02`–`R86` entry as a verified lead, not a blind patch spec. Re-read the live producer/consumer code first, confirm the exact trigger and invariants, and note any coupling (for example `R14` + `R75` in `credentials.py`, `R12` + `R13` + `R76` in `verify_public.py`, and `R71` + `R80` + `R81` in `provisioning.py`).
+- **Fix in small, testable batches with binary checks:** write a failing regression test for each mechanism before or alongside the fix, run the relevant offline suites, and verify no adjacent invariants regress.
+- **Run a full workflow audit after each batch:** after unit tests pass, trace the end-to-end user workflows affected by that batch (Model Browse -> Download -> Resume/Cancel -> Verify -> Load -> Stream; Chat/Documents/Code propose -> validate -> apply -> undo; Update check -> download -> prepare -> apply/rollback) to catch state-machine, UI-sync, or cross-OS edge cases that unit tests miss.
+
+### R80 — P2 — Model downloads and Hub API calls allocate an unclosed `urllib3.PoolManager` per request and do not auto-resume mid-stream drops
+
+- Exposure: standalone model provisioning and Settings → Models Browse (`backend/coordinator/provisioning.py`, `backend/coordinator/hub.py`).
+- Source: `backend/coordinator/provisioning.py:97-109,516,556-565`; `backend/coordinator/hub.py:58`.
+- Trigger: download a multi-shard GGUF model (or model + vision projector), browse/search/resolve repositories on Hugging Face, or hit a transient TCP reset mid-stream while downloading a multi-GB weight file.
+- Evidence: when `self._pool` / `pool` is `None` (production default), `Provisioner._fetch` calls `pool = self._pool or _pool()` on every file and `hub._get` calls `pool = pool or provisioning._pool()` on every API call. Each call constructs a brand-new `urllib3.PoolManager` (calling `tls_context()` and reloading system CA certificates), prevents HTTP/1.1 keep-alive connection reuse across shards and Browse queries, and never calls `pool.clear()`, leaking open sockets until GC. Separately, `urllib3.Retry(read=3)` only retries before streaming begins; once `response.stream(CHUNK)` is iterating, a single transient mid-stream TCP drop or read timeout aborts `_fetch` and marks the entire download `failed` instead of resuming transparently from `have` via `Range`.
+- Consequence: higher Browse and multi-shard download latency (repeated DNS + TCP + TLS handshakes), leaked sockets, and brittle multi-GB downloads on consumer/mobile networks that fail instead of resuming.
+- Minimal correction recommendation: reuse a shared/cached pool (or close per-operation pools via `pool.clear()` in `finally`) so keep-alive connections and TLS contexts are reused across shards and Browse calls, and add a bounded in-`_fetch` retry loop on transient stream drops that re-issues `Range: bytes={have}-` from the already-flushed byte offset while respecting `operation.cancel` (coordinate with `R71`). Verify with a fake-transport test simulating a mid-stream `ProtocolError` after partial bytes and asserting the download completes with exact SHA-256 and single-pool reuse.
+
+### R81 — P2 — Partial download resume trusts HTTP 206 without validating `Content-Range`, corrupting and discarding multi-GB staged files
+
+- Exposure: standalone resumable model downloads (`backend/coordinator/provisioning.py`).
+- Source: `backend/coordinator/provisioning.py:518,546-569,574-581`.
+- Trigger: resume an interrupted download (`have > 0`) against a CDN, mirror or proxy that returns `206 Partial Content` with a `Content-Range` starting at an offset other than `have` (or missing `Content-Range`).
+- Evidence: `_fetch` sends `Range: bytes={have}-` and checks only `response.status != 206` before opening `staged` in append mode (`open(staged, "ab")`) and updating `digest` with incoming blocks. It never parses or validates the response `Content-Range` header (`bytes {have}-...`).
+- Consequence: misaligned bytes are silently appended for the remainder of a multi-GB file, wasting full bandwidth and disk I/O before `_check` fails on SHA-256 mismatch and unlinks the entire staged file (`staged.unlink(missing_ok=True)`), forcing a restart from byte 0.
+- Minimal correction recommendation: on HTTP 206 when `have > 0`, parse `Content-Range` and require `bytes {have}-...` (and total length matching `item.size` when declared); if mismatched or missing, refuse the response cleanly (or restart from byte 0 if appropriate) before appending any bytes. Verify with a unit test returning HTTP 206 with `Content-Range: bytes 0-9/100` when `have == 10` and asserting it is rejected without corrupting or deleting the valid staged prefix.
+
+### R82 — P2 — Case-sensitive exclusion checks bypass `.env`, `.git`, and credential deny lists on macOS and Windows
+
+- Exposure: standalone Code surface file listing and file reading on case-insensitive filesystems (default macOS APFS and Windows NTFS).
+- Source: `backend/coordinator/repo.py:73-93,273-279,553-575,606-620`.
+- Trigger: pass a differently cased path such as `.ENV`, `.Env.local`, `.GIT/config`, `ID_RSA`, `SECRETS.YAML`, or `NODE_MODULES/pkg/index.js` to `normalise_relative` / `read_text_file`, or list a repository containing uppercase-cased excluded names on macOS or Windows.
+- Evidence: `EXCLUDED_SUFFIXES` is checked case-insensitively (`PurePosixPath(name).suffix.lower() in EXCLUDED_SUFFIXES`), but `EXCLUDED_DIRECTORIES` and `EXCLUDED_FILENAMES` are compared with exact case (`part in EXCLUDED_DIRECTORIES`, `name in EXCLUDED_FILENAMES`) in `normalise_relative`, `list_text_files`, and `_windows_list`.
+- Consequence: on case-insensitive macOS and Windows volumes, any case variant of `.env`, `.git`, `.netrc`, `id_rsa`, `secrets.yaml`, or `node_modules` bypasses the exclusion deny list and resolves to the underlying secret or VCS file on disk.
+- Minimal correction recommendation: normalize `EXCLUDED_DIRECTORIES` and `EXCLUDED_FILENAMES` to lowercase/casefolded sets and compare `part.casefold()` and `name.casefold()` across `normalise_relative`, `list_text_files`, and `_windows_list`. Verify with unit tests confirming `.ENV`, `.Git/config`, `ID_RSA`, and `Secrets.YAML` are all refused with `excluded`.
+
+### R83 — P2 — Windows update helper leaks process handles on timeout, leaves dirty registry values on rollback, and leaks `CARRIED` env vars on relaunch
+
+- Exposure: standalone Windows per-user update helper (`desktop/update_windows.py`).
+- Source: `desktop/update_windows.py:194-211,235-248,279-287`.
+- Trigger: (1) installer times out or `GetExitCodeProcess` fails in `wait_for`; (2) rollback calls `registry_restore` after a failed installer created a subkey under `UNINSTALL_KEY`; (3) update helper relaunches the app via `open_program` while `CARRIED` environment variables are present.
+- Evidence: (1) `wait_for` only calls `k.CloseHandle(process["handle"])` after `GetExitCodeProcess` succeeds, leaking the kernel process handle on timeout (`left == 0`), `WAIT_FAILED`, or exception; (2) `registry_restore` calls `winreg.DeleteKey` inside `except OSError: pass` (which fails if any subkey exists) and then opens the dirty key via `CreateKey`, leaving leftover values from the failed installer intact; (3) `open_program` builds `env = dict(os.environ); env.update(environment)` without stripping `update_apply.CARRIED` variables (`REFINIX_QUALIFY_*`, `REFINIX_DATA_ROOT`, `REFINIX_TEST_INSTALL_ROOT`), unlike the Linux/macOS paths in `desktop/update_apply.py:293`.
+- Consequence: leaked Windows process handles during failed updates, impure registry state after rollback, and leaked test/qualification environment variables into the relaunched Windows app.
+- Minimal correction recommendation: wrap `process["handle"]` cleanup in `try ... finally: k.CloseHandle(...)` in `wait_for`; recursively delete subkeys (or delete all existing values/subkeys) in `registry_restore`; and strip `CARRIED` keys before applying `environment` in `open_program`. Verify with mocked `winreg`/Win32/Popen unit tests covering all three paths.
+
+### R84 — P2 — Bare `os.replace` and `os.access(..., W_OK)` break Windows update recovery, model promotion, and install-location checks
+
+- Exposure: standalone Windows update recovery, model provisioning, and Windows update preflight (`backend/coordinator/recovery.py`, `backend/coordinator/provisioning.py`, `backend/coordinator/install_methods.py`).
+- Source: `backend/coordinator/recovery.py:100,133,301`; `backend/coordinator/provisioning.py:127,175`; `backend/coordinator/install_methods.py:204`.
+- Trigger: Windows antivirus, Windows Search indexer, or a concurrent reader briefly holds a handle during `recovery` (`_copy_durably`, `_write`, `_finish_restore`) or `provisioning` (`_durable_replace`, `add_plan`), or `WindowsSetup.location` checks writability of `%LOCALAPPDATA%\Programs`.
+- Evidence: `desktop/update_apply.py:130-141` already documents that Windows throws transient `PermissionError` on `os.replace` and retries up to 20 times, but `recovery.py` and `provisioning.py` call bare `os.replace` with zero retry. Separately, `WindowsSetup.location` uses `os.access(expected.parent, os.W_OK)`, which on Windows checks only the legacy read-only attribute bit rather than NTFS ACLs (commonly returning false positives on ACL-protected folders or false negatives on folders with the Explorer read-only bit set).
+- Consequence: transient Windows file-lock collisions can abort a verified multi-GB model promotion or force an update into `recovery_blocked`, and `WindowsSetup.location` can misreport whether the install directory is writable.
+- Minimal correction recommendation: share a small cross-OS `replace_with_retry` helper (short backoff on `PermissionError` when `sys.platform == "win32"`) across `recovery.py`, `provisioning.py`, and `update_apply.py`; on Windows, probe directory writability with an actual temporary-file create/unlink test instead of `os.access(..., os.W_OK)`. Verify with mocked Windows `PermissionError` retry tests and a writability-probe test.
+
+### R85 — P2 — Concurrent cold-start streams double-hash multi-GB model weights simultaneously in `FileChecks.confirm`
+
+- Exposure: standalone managed llama.cpp engine (`backend/coordinator/local_engine.py`).
+- Source: `backend/coordinator/local_engine.py:138-154,189-203,262-276`.
+- Trigger: two concurrent requests (for example parallel Chat/Code/Documents streams or a self-test alongside a request) target the same `(model_id, files, settings)` lease on cold start before `FileChecks._known` is populated.
+- Evidence: `_enter(lease)` permits multiple concurrent callers with the same `lease` (`other != lease` is False), and both enter `self.checks.confirm(record)` concurrently. `FileChecks.confirm` releases `self._lock` before calling `self._hash(path, cancelled)`, so both threads read and SHA-256 hash the entire 4–8 GB GGUF file from disk simultaneously (and `LocalEngine._lock` at line 173 is unused).
+- Consequence: doubled disk I/O and cold-start latency on first use after launch, especially severe on laptops or slower SSDs.
+- Minimal correction recommendation: deduplicate in-flight `FileChecks.confirm` hashing per `(path, fingerprint)` (for example a per-path condition/event or lock so a second caller waits for the first hash result while still honouring its own `cancelled` callback). Verify with a two-thread test using a counting fake hasher asserting the weights file is hashed exactly once.
+
+### R86 — P2 — Windows and Debian update preparation skip free-disk-space preflight before copying full installers
+
+- Exposure: standalone Windows (`WindowsSetup.prepare`) and Ubuntu (`DebPackage.prepare`) in-app update preparation.
+- Source: `backend/coordinator/install_methods.py:152-168,215-227,358-380`.
+- Trigger: prepare a verified Windows `.exe` or Ubuntu `.deb` update when free disk space is lower than the installer copy (plus recovery copy on Debian) plus safety margin.
+- Evidence: `MacApp.prepare` computes `needed` (expanded app + current app + database + `INSTALL_MARGIN`) and raises `MethodError("disk", ...)` before writing, whereas `WindowsSetup.prepare` calls `shutil.copyfile(verified["package"], setup)` with no disk-space check (and no `fsync`), and `DebPackage.prepare` copies both `package.deb` and `recovery.deb` (including a second copy into `recovery-packages`) with no disk-space check.
+- Consequence: low-disk Windows and Ubuntu hosts fail mid-copy with raw `OSError` (`ENOSPC`) instead of a clean, actionable `MethodError("disk", ...)` refusal before writing.
+- Minimal correction recommendation: check `shutil.disk_usage(...)` against required copy bytes + `INSTALL_MARGIN` before copying in both `WindowsSetup.prepare` and `DebPackage.prepare` (and flush/`fsync` the copied setup file before hashing/handoff). Verify with mocked low-free-space unit tests asserting both methods fail closed with `MethodError("disk", ...)` without writing files.
+
+### Cumulative total (Session 26)
+
+Cumulative total: **85 retained findings (6 P1, 79 P2)** — 6 P1, 60 Standalone Beta P2, 19 Deferred Worker/K3s P2; `R01` remains withdrawn/policy hold. Execution-batch placement relative to Session 22: fold `R82` into Group 1 (local safety/containment), `R83`, `R84`, and `R86` into Group 3 (updates, recovery & Windows/Ubuntu OS compatibility), and `R80`, `R81`, and `R85` into Group 4 (model download latency, resume integrity & cold-start loading).
+
+## Session 27 — 2 December 2026 — Desktop shell, packaging, document ingestion/OCR & frontend audit (R87–R91)
+
+Requested: audit `desktop/shell.py`, `desktop/build.py`, `backend/coordinator/{docflow,documents,pdfrender,ocr}.py`, and `frontend/app/app.js` on `aditya` (`747dbbc`) without running Git commands. Review only; no application source edits, test runs or Git writes performed.
+
+### R87 — P2 — Windows release signing corrupts quoted `signtool` arguments and `bundle_build` scans hardcoded `desktop/out`
+
+- Exposure: Windows release packaging (`desktop/build.py`).
+- Source: `desktop/build.py:534-540,678`.
+- Trigger: run `desktop/build.py --channel beta --signing release` on Windows with any quoted argument in `REFINIX_WINDOWS_SIGN_COMMAND` (such as a publisher name `/n "Refinix Inc."` or `"{file}"`), or run `desktop/build.py` with a custom `--out` directory.
+- Evidence: `sign_windows_files` parses `REFINIX_WINDOWS_SIGN_COMMAND` using `shlex.split(template, posix=False)`. In Python, `posix=False` preserves surrounding double quotes inside each token, so `subprocess.run(argv)` re-escapes those literal quotes via `list2cmdline` (passing `\"Refinix Inc.\"` and `\"C:\\...\\Refinix.exe\"` to `signtool`). Separately, `main()` calls `bundle_build(..., REPO / "desktop" / "out")` instead of using `args.out`, ignoring prior build records in custom output folders while allowing unrelated local records in `desktop/out` to reject valid build numbers.
+- Consequence: Windows Authenticode signing fails on standard quoted `signtool` commands, and `--out` builds can either collide with stale local dev outputs or miss prior build numbers in the chosen output tree.
+- Minimal correction recommendation: strip matching outer quotes from non-POSIX `shlex.split` tokens (without mangling Windows backslashes) before substituting `{file}`, and pass `args.out.parent` / `args.out` to `bundle_build`. Verify with a unit test passing a quoted `signtool` command containing spaces and checking the exact argv passed to `run`, plus a `--out` build-number test.
+
+### R88 — P2 — `documents.capability_summary()` omits supported `.xlsx` and image formats
+
+- Exposure: standalone Documents capability reporting (`backend/coordinator/documents.py`).
+- Source: `backend/coordinator/documents.py:125-155,194-224`.
+- Trigger: call `documents.capability_summary(...)` (used by status/capability surfaces) when `.xlsx` is always supported and/or a vision model is installed for `.png`/`.jpg`/`.jpeg`.
+- Evidence: `supported_suffixes()` returns `[*TEXT_SUFFIXES, WORD_SUFFIX, SHEET_SUFFIX]` plus `PDF_SUFFIX` and `IMAGE_SUFFIXES` when available, whereas `capability_summary()["supported"]` hardcodes `[*TEXT_SUFFIXES, WORD_SUFFIX] + ([PDF_SUFFIX] if reads_pdf else [])`—omitting `xlsx` unconditionally and omitting `png`/`jpg`/`jpeg` even when `probe()["ocr"]["formats"]` is non-empty. `probe()` itself also omits a `spreadsheet` / `xlsx` entry despite `_extract_xlsx` being unconditionally available.
+- Consequence: surfaces and status diagnostics reading `capability_summary()` falsely omit supported spreadsheet and direct-image formats.
+- Minimal correction recommendation: derive `capability_summary()["supported"]` directly from `supported_suffixes(...)` (stripping leading dots) and add a `spreadsheet` capability row in `probe()`. Verify with a unit test asserting `capability_summary()["supported"]` equals `[s.lstrip(".") for s in supported_suffixes(...)]` both with and without an OCR profile.
+
+### R89 — P2 — Native file staging (`stageFromNative`) attaches files into the wrong chat after a conversation switch
+
+- Exposure: standalone desktop app file attachment picker (`frontend/app/app.js`, `desktop/shell.py`).
+- Source: `frontend/app/app.js:1347-1387`; `desktop/shell.py:423-448`.
+- Trigger: open the native file picker in Chat A, pick files, and switch to Chat B (or click New Chat) while `choose_files()` / `take_files()` is reading and posting attachments to `/v1/attachments`.
+- Evidence: browser `stageFiles()` captures `const slot = currentSlot();` before uploading and guards `if (currentSlot() === slot) staged.push(body.attachment);`. By contrast, `stageFromNative()` never captures `slot` and unconditionally executes `for (const record of result.accepted || []) staged.push(record); renderStaged();`, pushing Chat A's attachment records into Chat B's composer state.
+- Consequence: files uploaded to Chat A appear staged in Chat B's composer (and do not match Chat B's backend draft slot), misleading the user about which files belong to which chat.
+- Minimal correction recommendation: capture `const slot = currentSlot();` in `stageFromNative()` and check `record.chat_id === currentSlot()` (or `currentSlot() === slot`) before pushing into `staged`, reloading `loadStaged()` if the active slot changed mid-upload. Verify with a frontend unit test switching `chatId` before `choose_files()` resolves and asserting Chat B's `staged` list remains untouched.
+
+### R90 — P2 — `_stop_on_sigterm` leaks both pipe file descriptors on every Windows desktop launch
+
+- Exposure: standalone Windows desktop shell startup (`desktop/shell.py`).
+- Source: `desktop/shell.py:666-676`.
+- Trigger: launch the desktop window on Windows (`desktop/shell.py:run` -> `_stop_on_sigterm`).
+- Evidence: `_stop_on_sigterm` unconditionally calls `read_end, write_end = _os.pipe()` and then `_signal.set_wakeup_fd(write_end)`. On Windows, Python's `signal.set_wakeup_fd` rejects pipe file descriptors with `ValueError: the fd must be a socket`, which is caught by `except (ValueError, OSError, AttributeError): return` without closing `read_end` or `write_end`.
+- Consequence: every Windows desktop launch leaks two OS file descriptors for the lifetime of the process.
+- Minimal correction recommendation: skip `_stop_on_sigterm` immediately when `sys.platform == "win32"` (Windows uses `TerminateProcess`/WM_CLOSE rather than POSIX `SIGTERM`), and close both `read_end` and `write_end` in the `except` path on any setup failure. Verify with a unit test mocking `set_wakeup_fd` to raise `ValueError` and asserting both pipe descriptors are closed.
+
+### R91 — P2 — SSE `onerror` suppresses disconnect indication while a job is running and update-prepare polling aborts on a single fetch blip
+
+- Exposure: standalone frontend SSE status indicator and update-preparation polling (`frontend/app/app.js`).
+- Source: `frontend/app/app.js:4522-4536,4552-4563,5720-5731`.
+- Trigger: (1) coordinator disconnects or restarts while `jobState === 'running'`; (2) a single transient loopback `loadStatus()` fetch error occurs during the 5–10 minute `prepareUpdate()` or `installAndRestart()` polling loop.
+- Evidence: (1) in `connect()`, `es.onerror` checks `if (chip && !['running'].includes(jobState)) chip.classList.add('chip-unknown');`, explicitly suppressing the disconnected/unknown state whenever a job is actively running; (2) in `prepareUpdate()` (lines 4524–4529) and `installAndRestart()` (lines 4553–4558), `await loadStatus()` inside the `for` loop has no per-iteration `try/catch`, so one transient network error jumps straight to the outer `catch` and displays `"The update was not prepared"` while the backend preparation thread is still running.
+- Consequence: a lost coordinator during an active generation leaves the UI showing a healthy running state indefinitely, and a single transient status poll failure prematurely aborts update preparation UI feedback.
+- Minimal correction recommendation: always reflect SSE disconnection on `job-chip` (and clear `chip-unknown` on `es.onopen` / next event) regardless of `jobState`, and tolerate bounded consecutive transient `loadStatus()` failures inside `prepareUpdate()` / `installAndRestart()` before aborting the poll. Verify with frontend unit tests covering `es.onerror` during `jobState === 'running'` and a single transient `loadStatus()` rejection during `prepareUpdate()`.
+
+### Cumulative total (Session 27)
+
+Cumulative total: **90 retained findings (6 P1, 84 P2)** — 6 P1, 65 Standalone Beta P2, 19 Deferred Worker/K3s P2; `R01` remains withdrawn/policy hold. Execution-batch placement relative to Session 22: fold `R88`, `R89`, and `R91` into Group 2 (Chat/Documents/frontend correctness), `R87` and `R90` into Group 3 (packaging, updates & desktop shell OS compatibility).
