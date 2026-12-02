@@ -47,10 +47,9 @@ existing distributed code, shared contracts and trust semantics; reuse the curre
 coordinator, runtime, storage, workflows and packaging rather than starting over.
 
 Agents execute work by the major sections/outcomes in this contract and `tasks.md`. Complete the
-authorised section across its affected files and callers, with authorised verification, without
-further task tiers or delegation. Checklist steps are implementation aids, not separate assignments.
-Use existing code and evidence to avoid missing working capabilities; repository-affecting actions
-still follow `AGENTS.md` permissions.
+authorised section across its affected files and callers with local verification. Checklist steps
+are implementation aids, not separate assignments. Use existing code and evidence to avoid missing
+working capabilities; repository-affecting actions still follow `AGENTS.md` permissions.
 
 ---
 

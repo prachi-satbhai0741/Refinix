@@ -112,14 +112,13 @@ detail remain in their focused authorities.
   requirement for ordinary desktop peer participation.
 - Plan/implementation/test/device/release states remain separate. Source existence is not acceptance.
 - Do not split a coherent implementation merely because it spans multiple modules.
-- Organise work only by the major sections/outcomes in `docs/PROJECT.md` and these phases. Complete
-  the authorised section directly, including integration and authorised verification. Do not add
-  further task tiers, per-file assignments or subagent delegation unless the user changes this rule.
+- Organise work by the major sections/outcomes in `docs/PROJECT.md` and these phases. Complete
+  the authorised section end-to-end, including integration and local offline verification.
 - Do not create a new task or handoff document for each agent session.
-- Core documentation is protected by `AGENTS.md`; agents must obtain user permission before changing
-  it.
-- Tests, installers, model downloads, migrations, deployments and live device/runtime checks require
-  the permissions defined in `AGENTS.md`.
+- Core contract documentation is protected by `AGENTS.md`; agents must obtain user approval before
+  changing it.
+- Local offline unit/regression tests are allowed freely; installers, model downloads, migrations,
+  deployments, and live device/runtime checks require user approval as defined in `AGENTS.md`.
 - Historical dates and device mappings are evidence, not delivery deadlines or permanent roles.
 
 ## 2. How agents execute a phase
@@ -140,8 +139,7 @@ For the active phase:
 
 A phase may involve several code changes and several manual checkpoints. These are **checklist items**,
 not separate project-management tasks unless the user explicitly chooses to split ownership.
-Routine code organisation and obvious fixes remain agent-owned. Do not turn inspection, planning,
-implementation, integration and verification into separately delegated tasks or repeated handoffs.
+Routine code organisation and obvious fixes remain agent-owned; avoid unnecessary handoffs.
 
 ## 3. Human checkpoint model
 
