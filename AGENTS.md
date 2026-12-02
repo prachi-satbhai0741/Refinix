@@ -10,26 +10,29 @@ Repository-wide rules for every AI agent working on Refinix.
 
 ## Protected Documentation
 
-Do not edit these without explicit permission in the **current user message** (preview the proposed change and affected files first):
+Get explicit user approval (with a brief preview of the change) before editing core contracts:
 
-- `AGENTS.md`, `README.md`, `tasks.md`, `CONTRIBUTING.md`
-- Active files in `docs/` (`README.md`, `CODEBASE_MAP.md`, `PROJECT.md`, `security.md`, `model-catalog.md`, `releases.md`, `evaluation.md`, `devicespecifications.md`, `worker-operations.md`)
+- `AGENTS.md`, `CONTRIBUTING.md`, `docs/PROJECT.md`, `docs/security.md`, `docs/model-catalog.md`, `docs/releases.md`
 
-- **Evolving plans & small doc updates:** Project plans and scope evolve over time (new features, corpora, or architecture shifts). Treat existing roadmaps as snapshots, not permanent locks — whenever work outgrows or contradicts a doc, proactively ask the user for permission to apply a small, targeted update so the docs stay synced with reality.
+Living reference and status docs (`README.md`, `tasks.md`, `docs/README.md`, `docs/CODEBASE_MAP.md`, `docs/evaluation.md`, `docs/devicespecifications.md`, `docs/worker-operations.md`) may be updated when directly relevant to an approved task.
+
+- **Evolving plans & small doc updates:** Project plans and scope evolve over time. Treat roadmaps as snapshots, not permanent locks — when work outgrows a core contract, propose a small, targeted update so docs stay synced with reality.
 
 `docs/archive/` and `agent-memory/` are frozen read-only history — do not edit or append to them unless explicitly requested. Capture user intent, plan/trade-offs, executed changes, and verified vs. unverified evidence in structured commit bodies (`Intent`, `Why`, `Verified / Unverified`) and PR descriptions ([`.github/pull_request_template.md`](.github/pull_request_template.md)).
 
 ## Git
 
-- **Allowed read-only commands:** `git status`, `git diff`, `git log`, `git show`, `git check-ignore`, `git branch --list`, `git branch --show-current`, `git rev-parse`, `git ls-files`.
-- **No Git/GitHub writes** (`add`, `commit`, `push`, `pull`, `fetch`, `merge`, `rebase`, `reset`, `restore`, `stash`, `clean`, `checkout`, `switch`, `tag`, `mv`, `rm`, or PR/release/settings edits) without explicit authorization in the **current user message**.
-- **Stay on the current working branch:** Never create new branches or agent branches (e.g., `codex/*`, `claude/*`) unless explicitly required/requested.
+- **Allowed freely (read-only & remote inspection):** `git status`, `git diff`, `git log`, `git show`, `git fetch`, `git check-ignore`, `git branch --list`, `git branch --show-current`, `git rev-parse`, `git ls-files`, and read-only `gh` queries (`pr list/view/checks`, `issue list/view`).
+- **Ask before shared or destructive actions:** Require explicit approval before `git push`, `git pull`, `merge`, `rebase`, `reset`, `restore`, `clean`, `stash`, branch create/switch/delete, `tag`, or GitHub writes (creating/merging/editing PRs, releases, or settings).
+- **Local commits on the current branch:** Stage exact file paths (never `git add -A` or `git add .`) and commit only after the changes are approved — never commit unapproved edits.
+- **Stay on the current working branch:** Never create new branches or agent branches (e.g., `codex/*`, `claude/*`) unless explicitly requested.
 - **No AI watermarks:** Never add `Co-Authored-By` trailers or AI attribution footers (Claude, Codex, Gemini, etc.) to commits or PRs.
-- **Branch & tree hygiene:** Flow is `member branch -> dev -> main` (never push directly to `dev` or `main`). Preserve unrelated dirty-tree changes. When giving Git commands to the user, list exact file paths (no `git add -A` or `git add .`).
+- **Branch & tree hygiene:** Flow is `member branch -> dev -> main` (never push directly to `dev` or `main`). Preserve unrelated dirty-tree changes.
 
 ## Permission-Gated Actions
 
-Without explicit permission in the **current user message**, do not run test suites, installers, migrations, deployments, model downloads, live model calls, remote-device checks, or host/network changes.
+- **Allowed freely:** Local offline unit/regression tests and linters to verify work.
+- **Require explicit user approval:** Installers, migrations, deployments, model downloads, live model calls, remote-device checks, or host/network changes.
 
 ## Non-Negotiable Refinix Invariants
 

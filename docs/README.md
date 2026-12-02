@@ -53,20 +53,14 @@ See [`../tasks.md`](../tasks.md) for active outcomes and [`PROJECT.md`](PROJECT.
 
 ## Protected documentation
 
-Core documentation must not drift during implementation.
+Core contracts (`AGENTS.md`, `CONTRIBUTING.md`, `PROJECT.md`, `security.md`, `model-catalog.md`,
+and `releases.md`) require explicit user approval before editing, as defined in
+[`../AGENTS.md`](../AGENTS.md). Living reference and status docs (`README.md`, `CODEBASE_MAP.md`,
+`tasks.md`, `evaluation.md`, `devicespecifications.md`, `worker-operations.md`) may be updated
+when directly relevant to an approved task.
 
-Agents must obtain explicit user permission before editing the protected project docs defined in
-[`../AGENTS.md`](../AGENTS.md), including `PROJECT.md`, `tasks.md`, the root/project READMEs and
-focused product authorities.
-
-If an agent believes a requirement should change, it must first tell the user:
-
-- what is wrong/outdated;
-- its recommended change;
-- why;
-- the trade-off;
-- which documents would change;
-- the intended execution path.
+If an agent believes a core requirement should change, briefly explain what changed, why, and which
+file(s) would be updated before editing.
 
 `agent-memory/` is frozen read-only history — do not append to it. Capture change context in
 commit bodies and PR descriptions ([`../.github/pull_request_template.md`](../.github/pull_request_template.md)).
