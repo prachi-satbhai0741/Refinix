@@ -35,14 +35,14 @@ jobs:
       SITE: ${{ inputs.site }}
       VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: The live page, its downloads and SHA256SUMS
         run: python3 scripts/verify_public.py --site "$SITE" --expect-version "$VERSION" --report public.json
       # The contract lock contains a Linux CPython 3.13 native wheel.
       - name: Set up Python for the live verifier
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - name: The live feed offers this version on every lane
@@ -63,7 +63,7 @@ jobs:
               assert offer.get("version") == wanted, (lane, offer)
           print(json.dumps(result, indent=2))
           PY
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: public-site
@@ -91,7 +91,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Ubuntu session packages
@@ -145,7 +145,7 @@ jobs:
           zip=$(ls public/Refinix-*-macos-arm64.zip)
           python3 scripts/qualify_macos.py --dmg "$dmg" --zip "$zip" \
             --expect-version "$VERSION" --report macos-public.json
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: public-${{ matrix.lane }}
