@@ -18,9 +18,9 @@ Real screenshots of Refinix running offline with Ollama's `qwen3.5:4b-q4_K_M` on
 
 | Chat | Documents |
 |---|---|
-| [docs/images/refinix-chat.png] | [docs/images/refinix-documents.png] |
+| ![Chat with a local model](docs/images/refinix-chat.png) | ![A document answer with source references](docs/images/refinix-documents.png) |
 | **Code (diff + approval gate)** | **Settings, models & signed updates** |
-| [docs/images/refinix-code.png] | [docs/images/refinix-settings.png] |
+| ![A reviewable Code change](docs/images/refinix-code.png) | ![Model setup and updates in Settings](docs/images/refinix-settings.png) |
 
 ## What Refinix delivers
 
