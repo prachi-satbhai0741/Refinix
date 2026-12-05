@@ -4,47 +4,63 @@
 
 # Refinix
 
-**Private AI for the documents, decisions, and technical work inside an organization.**
+**Sovereign, offline-first AI workbench for confidential documents, engineering decisions, and controlled code changes.**
 
-Work with selected internal information using local models, controlled workflows, and reviewable outputs. Refinix keeps workspace state and action authority with the coordinator that owns the task.
+Run local open-weight models on your own hardware—with request-bound document reading, reviewable code diffs, explicit human approval gates, and verifiable Proof Cards—while keeping workspace state and action authority on your machine.
 
-[Download](#download-refinix-beta-01) · [Screenshots](#a-look-at-refinix) · [How it works](#how-refinix-works) · [Architecture](#architecture) · [Security boundary](#security-and-trust-boundary) · [Developer setup](#developer-setup-from-source)
+[Screenshots](#a-look-at-refinix) · [Download Beta 0.1](#download-refinix-beta-01) · [How it works](#how-refinix-works) · [Architecture](#architecture) · [Security boundary](#security-and-trust-boundary) · [Developer setup](#developer-setup-from-source)
 
 </div>
 
-## Download Refinix Beta 0.1
-
-Refinix Beta 0.1 is a desktop app for Apple-silicon Macs, Windows 11 (x64) and Ubuntu 24.04 (x86_64). Download it from the **[Refinix website](https://refinix.runs-on.dev/#get)**; every file is also on the [GitHub release page](https://github.com/prachi-satbhai0741/Refinix/releases) with its SHA-256 in `SHA256SUMS`.
-
-| Your computer | Download | First open |
-|---|---|---|
-| Mac with Apple silicon (M1 or later) | `Refinix-…-macos-arm64.dmg` — drag Refinix to Applications | The app is **not signed or notarised by Apple**, so macOS blocks the first open. Open **System Settings → Privacy & Security**, choose **Open Anyway** for Refinix, then confirm. |
-| Windows 11, x64 | `Refinix-…-windows-x64-setup.exe` — installs for your account only, no administrator password | The setup is **not code-signed**. Microsoft Defender SmartScreen may warn: choose **More info → Run anyway**. With **Smart App Control** turned on, Windows blocks unsigned programs and this setup cannot be installed; Refinix does not ask you to turn that protection off. |
-| Ubuntu 24.04, x86_64 | `refinix_…_amd64.deb` — open it with App Center | Ubuntu packages carry no platform signature; App Center asks for your password and installs the GTK/WebKitGTK parts Refinix needs. |
-
-The download card for each platform shows the minimum system measured for that build. Check a file before opening it with `shasum -a 256 <file>` (macOS), `Get-FileHash <file>` (Windows) or `sha256sum <file>` (Ubuntu), and compare it with `SHA256SUMS`.
-
-**What this Beta is.** It is built from a reviewed commit. Before publication each package was installed and started on GitHub-hosted test machines (Windows Server, Ubuntu 24.04 and macOS runners), and updating, undoing a failed update and recovering an interrupted one were exercised there with test builds of the same source. **Testing on people's own computers is still pending**; please report what you see. It is a student-maintained, open-source project, not a product approved by Apple or Microsoft.
-
-**First run.** A graphical setup checks the computer and recommends a local model. If you already use [Ollama](https://ollama.com), Refinix can use the models you have installed without downloading them again. Otherwise it downloads Refinix's managed model when you ask — the recommended 4B model with its vision file is about 3.4 GB — and runs it with a bundled llama.cpp engine on this computer. The team's measurements were made on 16 GB machines; the setup recommends what fits yours, and you can choose differently.
-
-**Updates and recovery.** Refinix checks for updates only when you ask. An update is verified against Refinix's signed update metadata before anything is installed, your conversations, documents and settings are kept, and the previous version is kept for going back if the new one does not start. On Ubuntu each install step asks for your administrator password.
-
-**Uninstalling.** Move Refinix to the Bin (macOS), use Settings → Apps (Windows) or App Center (Ubuntu). Your saved work is not deleted with the app; it stays in `~/Library/Application Support/Refinix` (macOS), `%LOCALAPPDATA%\Refinix` (Windows) or `~/.local/share/refinix` (Ubuntu) until you remove it.
-
-**Still experimental.** Reading scans and pictures (OCR) is labelled Beta and needs a local vision model. Running a Code change's tests in a sandbox is available only on Ubuntu, provisionally; elsewhere Code changes are applied with the label "not sandbox tested". Working across several computers is not part of this Beta.
-
-**Help and reports.** Open an issue at [github.com/prachi-satbhai0741/Refinix/issues](https://github.com/prachi-satbhai0741/Refinix/issues) with your operating system and version, the Refinix version (Settings → Updates) and the message you saw. Please do not attach private documents.
-
 ## A look at Refinix
 
-Real screenshots of the Refinix interface from this source, answering with Ollama's `qwen3.5:4b-q4_K_M` on a 16 GB Apple-silicon Mac, with synthetic example content (an invented pump-monitor project and inspection report). The window frame is not shown.
+Real screenshots of Refinix running offline with Ollama's `qwen3.5:4b-q4_K_M` on a 16 GB Apple-silicon Mac, using synthetic example content (an invented pump-monitor project and inspection report). The window frame is not shown.
 
 | Chat | Documents |
 |---|---|
 | ![Chat with a local model](docs/images/refinix-chat.png) | ![A document answer with source references](docs/images/refinix-documents.png) |
-| **Code** | **Settings and setup** |
+| **Code (diff + approval gate)** | **Settings, models & signed updates** |
 | ![A reviewable Code change](docs/images/refinix-code.png) | ![Model setup and updates in Settings](docs/images/refinix-settings.png) |
+
+## What Refinix delivers
+
+- **Offline-first desktop app (macOS, Windows, Ubuntu):** Native `pywebview` shell, Python coordinator, and SQLite canonical state. Reuses existing local [Ollama](https://ollama.com) models or runs a bundled `llama.cpp` engine—with no silent network calls or cloud fallback.
+- **Controlled workflows & Proof Cards:** Request-bound document ingestion (`.txt`, `.md`, `.csv`, `.json`, `.docx`, `.xlsx`, `.pdf`, plus local vision/OCR for scans and images), SQLite FTS5 citation lookup, repo-aware Code proposals with explicit `Approve / Deny` writes and Undo backups, and per-attempt Proof Cards.
+- **Hybrid edge-to-server path:** Standalone desktop Beta 0.1 runs completely offline on one machine, while the retained authenticated worker and K3s validation profile (`backend/worker/`, `deploy/k3s/`) supports bounded offload to dedicated on-prem Linux nodes.
+
+## Download Refinix Beta 0.1
+
+Refinix Beta 0.1 is a standalone desktop app for Apple-silicon Macs, Windows 11 (x64) and Ubuntu 24.04 (x86_64). Download it from the **[Refinix website](https://refinix.runs-on.dev/#get)** or the **[GitHub release page](https://github.com/prachi-satbhai0741/Refinix/releases)** (every file includes its SHA-256 in `SHA256SUMS`).
+
+| Platform | Package | Quick note |
+|---|---|---|
+| Mac with Apple silicon (M1 or later) | `Refinix-…-macos-arm64.dmg` | Drag Refinix to Applications (unsigned Beta — see first-open steps below) |
+| Windows 11, x64 | `Refinix-…-windows-x64-setup.exe` | Per-user installer, no admin password (unsigned Beta — see SmartScreen note below) |
+| Ubuntu 24.04, x86_64 | `refinix_…_amd64.deb` | Open with App Center; installs GTK/WebKitGTK dependencies |
+
+<details>
+<summary>Install verification, unsigned-app first-open steps & Beta scope</summary>
+
+**First open (unsigned Beta warnings):**
+- **macOS:** Not signed or notarised by Apple, so macOS blocks the first open. Open **System Settings → Privacy & Security**, choose **Open Anyway** for Refinix, then confirm.
+- **Windows:** Not code-signed. Microsoft Defender SmartScreen may warn: choose **More info → Run anyway**. With **Smart App Control** turned on, Windows blocks unsigned programs and this setup cannot be installed; Refinix does not ask you to turn that protection off.
+- **Ubuntu:** Packages carry no platform signature; App Center asks for your password and installs the GTK/WebKitGTK parts Refinix needs.
+
+**Verify checksums before opening:** Check each file with `shasum -a 256 <file>` (macOS), `Get-FileHash <file>` (Windows), or `sha256sum <file>` (Ubuntu) and compare with `SHA256SUMS`. Each download card also lists the minimum system measured for that build.
+
+**What this Beta is:** Built from a reviewed commit. Before publication each package was installed and started on GitHub-hosted test machines (Windows Server, Ubuntu 24.04, and macOS runners), exercising updating, undoing a failed update, and recovering an interrupted update with test builds of the same source. **Testing on people's own computers is still pending**; please report what you see. Refinix is a student-maintained, open-source project, not a product approved by Apple or Microsoft.
+
+**First run:** Graphical setup checks the computer and recommends a local model. If you already use [Ollama](https://ollama.com), Refinix reuses installed models without copying weights; otherwise it downloads Refinix's managed model when you ask (~3.4 GB for the recommended 4B model + vision file) and runs it with the bundled `llama.cpp` engine. Measurements were made on 16 GB machines; setup recommends what fits yours and you can choose differently.
+
+**Updates and recovery:** Refinix checks for updates only when you ask. Updates are verified against signed update metadata before installation, conversations/documents/settings are preserved, and the previous version is kept for rollback if the new build does not start. On Ubuntu each install step asks for your administrator password.
+
+**Uninstalling:** Move Refinix to the Bin (macOS), use Settings → Apps (Windows), or App Center (Ubuntu). Saved work stays in `~/Library/Application Support/Refinix` (macOS), `%LOCALAPPDATA%\Refinix` (Windows), or `~/.local/share/refinix` (Ubuntu) until you remove it.
+
+**Current Beta scope & experimental features:** Reading scans and pictures (OCR) is labelled Beta and requires a local vision model. Running a Code change's tests in a local sandbox is available provisionally on Ubuntu only; elsewhere Code changes are applied with the label "not sandbox tested". Working across several computers is not part of this Beta.
+
+**Help and reports:** Open an issue at [github.com/prachi-satbhai0741/Refinix/issues](https://github.com/prachi-satbhai0741/Refinix/issues) with your OS and version, Refinix version (Settings → Updates), and the message you saw. Do not attach private documents.
+
+</details>
 
 ## Why Refinix
 

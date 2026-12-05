@@ -14,8 +14,8 @@
 | Status | Beta 0.1 implemented; native qualification on hosted runners and publication follow the gates in [`releases.md`](releases.md#beta-01-publication); device acceptance pending |
 
 This file is the **single current product/architecture/workflow authority** for Refinix. It
-consolidates the active requirements that were previously spread across `docs/prd.md`,
-`docs/architecture.md`, `docs/workflows.md` and `TechStack.md`.
+consolidates the active requirements that were previously spread across `docs/archive/prd.md`,
+`docs/archive/architecture.md`, `docs/archive/workflows.md` and `docs/archive/TechStack.md`.
 
 Those older files remain useful historical/reference snapshots and may contain prototype evidence,
 old task labels, exact infrastructure pins or extended rationale. They no longer override this file.
@@ -34,11 +34,10 @@ permission before changing the product contract or other protected project docs.
 A requirement in this file is a target contract. It does not by itself prove source support, runtime
 quality, platform compatibility, security or release readiness.
 
-The user's [5 October 2026 direction and follow-up](beta-user-direction-2026-10-05.md) are preserved
-verbatim. This Beta reuses existing infrastructure; it is not a programme to certify every model
-or build another inference platform. The model, runtime, recommendation and routing
-rules below reflect that correction; older measured-only admission designs are not the current
-local requirement. Implementation and the owner's next execution plan remain pending.
+The historical [5 October 2026 direction](archive/beta-user-direction-2026-10-05.md) is archived for reference.
+This Beta reuses existing infrastructure; it is not a programme to certify every model
+or build another inference platform. The model, runtime, recommendation, and routing
+rules below reflect that direction rather than older measured-only admission designs.
 
 The current Beta scope is a deliberate release reduction: each advertised desktop profile must be
 useful on its own. Discovery, pairing, receiving/dispatching peer jobs, fleet scheduling and private
@@ -48,10 +47,9 @@ existing distributed code, shared contracts and trust semantics; reuse the curre
 coordinator, runtime, storage, workflows and packaging rather than starting over.
 
 Agents execute work by the major sections/outcomes in this contract and `tasks.md`. Complete the
-authorised section across its affected files and callers, with authorised verification, without
-further task tiers or delegation. Checklist steps are implementation aids, not separate assignments.
-Use existing code and evidence to avoid missing working capabilities; repository-affecting actions
-still follow `AGENTS.md` permissions.
+authorised section across its affected files and callers with local verification. Checklist steps
+are implementation aids, not separate assignments. Use existing code and evidence to avoid missing
+working capabilities; repository-affecting actions still follow `AGENTS.md` permissions.
 
 ---
 
@@ -366,22 +364,9 @@ model and its runtime. Users need not choose a model per prompt; manual preferen
 Persist the choice and concise reason. Do not claim perfect choices, invent quality scores or add a
 framework merely to enable routing. Never silently alter an in-flight attempt or its permissions.
 
-| Option | Role and evidence | Current decision |
-|---|---|---|
-| Existing Refinix harness | Reuse current coordinator/workflow/storage code; repair concrete gaps and qualify the integrated behaviour | Continue for the standalone Beta |
-| LangGraph | Framework offering stateful workflow persistence, resumable execution and human approval checkpoints; integration cost and benefit in Refinix are unmeasured | Keep as an evaluation option; not adopted or a Beta prerequisite |
-
-The LangGraph capability description comes from its
-[official overview](https://docs.langchain.com/oss/python/langgraph/overview), not a Refinix benchmark.
-Its workflow runtime is a different responsibility from the inference engine that loads model weights.
-Changing orchestration frameworks does not establish inference-version isolation or model compatibility.
-
-Reconsider LangGraph when a specific workflow gap is identified. Compare extending the existing path
-with a bounded framework integration for implementation effort, ongoing maintenance, dependency/
-licence inventory, offline execution, resource cost and persistence/recovery behaviour. Preserve
-coordinator-owned canonical state, exact-action approvals and duplicate-write prevention. No cloud
-tracing, telemetry or hosted service may become a hidden prerequisite. Competitor adoption alone does
-not prove better economics or UX. No replacement is authorised by recording this option.
+Any future orchestration framework change requires a demonstrated workflow gap and must preserve
+coordinator-owned canonical state, exact-action approvals, duplicate-write prevention, and offline
+execution with zero cloud tracing or telemetry.
 
 ## 7.1 Local service
 
@@ -810,7 +795,7 @@ disabled by default unless an explicitly qualified path provides access control 
 Test batching, prefix reuse, cache quantisation or engine attention optimisations individually before
 enabling them. They are optimisations, not correctness requirements.
 
-## 13.1 Windows qualification observation — 2026-09-22
+## 13.3 Windows qualification observation — 2026-09-22
 
 One Windows device was observed as Windows NT 10.0 build 26200.9457, Home Single Language display
 version 25H2, x64, with a 12th Gen Intel Core i5-12450H, 16,802,910,208 bytes installed memory and
@@ -1373,7 +1358,7 @@ Remove/contain macOS-only assumptions and establish portable data/runtime/docume
 installer/sandbox foundations for selected Windows/macOS/Linux profiles. Peer-agent packaging is
 deferred; preserve its shared interfaces without making completion a standalone Beta prerequisite.
 
-**This is the current active phase and only the first part of the total Beta implementation.**
+Phases 1, 2, local Phase 4, and Phase 5 are source-implemented and Segment 1 runner-qualified; **Phase 5 — Beta 0.1 publication and device acceptance** is the active phase (see [`../tasks.md`](../tasks.md)).
 
 ## Phase 2 — Complete standalone Refinix
 
@@ -1492,7 +1477,7 @@ recommendation and obtain permission before changing those docs.
 | OD-15 | Qualify cache reuse/limits/optional engine optimisations per model/backend; no custom PagedAttention requirement |
 | OD-16 | Formalise Refinix data-root migration/instruction precedence; optional adapters require separate training/evaluation qualification |
 | OD-17 | Evaluate `llmfit` as planning-only hardware intelligence; Beta uses it at most internally, and later chooses shipped component, internal tool or rejection from measured integration cost/benefit |
-| OD-18 | Continue the existing orchestration harness. LangGraph is an unadopted option; reconsider only for a demonstrated workflow gap with measured integration/maintenance benefit and preserved offline/state/approval/security semantics |
+| OD-18 | Continue the existing orchestration harness unless a demonstrated workflow gap justifies a framework change with preserved offline, state, approval, and security semantics |
 
 ---
 
@@ -1527,28 +1512,31 @@ conflicted historical section into current product truth.
 
 ## Normal agent read path
 
-1. [`../AGENTS.md`](../AGENTS.md) — how agents operate and when to ask the user.
-2. This file — what Refinix is and how it should behave.
-3. [`../tasks.md`](../tasks.md) — current implementation phase/outcome.
-4. One focused authority only when relevant:
+1. [`../AGENTS.md`](../AGENTS.md) — repository-wide agent rules, protected docs, and Refinix invariants.
+2. [`CODEBASE_MAP.md`](CODEBASE_MAP.md) — on-demand source map of modules, routes, SQLite tables, and tests.
+3. This file — what Refinix is and how it should behave.
+4. [`../tasks.md`](../tasks.md) — current implementation phase/outcome.
+5. One focused authority only when relevant:
    - [`security.md`](security.md)
    - [`model-catalog.md`](model-catalog.md)
    - [`releases.md`](releases.md)
 
 ## Evidence/reference — read only when needed
 
-- [`evaluation.md`](evaluation.md) — source/runtime/acceptance evidence and historical measurements.
+- [`evaluation.md`](evaluation.md) — Beta 0.1 qualification evidence, coverage matrix, and acceptance gates.
 - [`devicespecifications.md`](devicespecifications.md) — device inventory/historical hardware evidence.
 - [`worker-operations.md`](worker-operations.md) — managed Linux/Kubernetes operational runbook.
-- `docs/archive/` — historical reproduction material.
+- `docs/archive/` — historical reproduction material and prototype logs.
 - `agent-memory/` — searchable user-request/change history.
 
-## Retired active authorities — retained for compatibility/reference
+## Retired active authorities — archived for compatibility/reference
 
-- `docs/prd.md`
-- `docs/architecture.md`
-- `docs/workflows.md`
-- `TechStack.md`
+- `docs/archive/prd.md`
+- `docs/archive/architecture.md`
+- `docs/archive/workflows.md`
+- `docs/archive/TechStack.md`
+- `docs/archive/beta-execution-handoff.md`
+- `docs/archive/beta-user-direction-2026-10-05.md`
 
 They may contain useful historical detail and inbound links, but current requirements come from this
 file. Do not update all four to mirror every current decision; that duplication is intentionally

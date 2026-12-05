@@ -258,7 +258,7 @@ Employee task-assignment/project-management features are outside this product sc
 - User exports/backups require an explicit destination and approval. An accepted
   application update authorises its disclosed local migration snapshot under the
   same owner protections; it does not authorise an external upload.
-- Follow the [data migration contract](architecture.md#legacy-data-migration);
+- Follow the [data migration contract](archive/architecture.md#legacy-data-migration);
   never silently merge old/new stores, overwrite user instructions or remove
   the only recoverable copy during a rename/update.
 - KV caches can contain private context. Isolate reuse by user/workspace, model,
@@ -273,7 +273,7 @@ Employee task-assignment/project-management features are outside this product sc
 ## 7. Action authority
 
 The coordinator enforces the action matrix in
-[workflows.md](workflows.md#7-action-and-approval-policy).
+[workflows.md](archive/workflows.md#7-action-and-approval-policy).
 
 Security-sensitive requirements:
 

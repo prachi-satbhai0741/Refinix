@@ -70,7 +70,7 @@ Every row below is recorded with evidence. Re-supplying them wastes the sitting.
 | Runtime (OD-03) | Ollama; `llama-server` is a comparison only, not a second adapter | [model-catalog.md](../model-catalog.md#od-03--ollama-is-the-first-runtime) |
 | Model set (OD-05) | One model — `qwen3.5:4b-q4_K_M`, Apache-2.0, integrity verified | [model-catalog.md](../model-catalog.md#31-od-05--the-first-selected-model-set) |
 | Pairing policy (OD-06) | Fingerprint-pinned TLS + single-use code; recorded, unimplemented | [security.md](../security.md#41-od-06--the-prototype-pairing-decision) |
-| Infrastructure pins (OD-08) | K3s `v1.36.4+k3s1`, `redis:7.2.16`, `python:3.13-slim-bookworm` | [architecture.md](../architecture.md#81-od-08--resolved-infrastructure-pins) |
+| Infrastructure pins (OD-08) | K3s `v1.36.4+k3s1`, `redis:7.2.16`, `python:3.13-slim-bookworm` | [architecture.md](architecture.md#81-od-08--resolved-infrastructure-pins) |
 | Worker ports | `8443`, NodePort `30443` | [`backend/contracts/v1.py`](../../backend/contracts/v1.py) |
 | UI direction | Local HTML/CSS/JS; `frontend/design/` is the visual reference; no React conversion | [frontend/README.md](../../frontend/README.md) |
 | Job/event/approval schema | Reviewed contract draft; **not frozen** — integration pending C05 | [contracts README](../../backend/contracts/README.md) |
@@ -79,7 +79,7 @@ Every row below is recorded with evidence. Re-supplying them wastes the sitting.
 answering them now would be guesswork that creates rework: installer
 technology, specialist model selection, semantic-retrieval defaults, and
 anything depending on an extraction path C07 has not designed yet.
-See [open decisions](../prd.md#11-open-decisions).
+See [open decisions](prd.md#11-open-decisions).
 
 ---
 
@@ -185,8 +185,8 @@ Naming a folder now does not pre-approve future writes; approval stays per-actio
 |---|---|---|---|
 | Which LAN may be used, and who can authorise temporary network controls | C11 | Network owner | Controls are applied by the device operators, not by agents |
 | A separate device and operator to observe the offline window | C11 | One teammate | Agents design the observation method. A second laptop on the same Wi-Fi does not by itself guarantee visibility. |
-| Official SIH26117 documents | C13, but the sooner the better | One teammate | Exact wording, submission deadline, required deliverables, judging criteria, submission/IP terms. Send sources or links, not a summary — this closes [OD-01](../prd.md#11-open-decisions) and may change scope, so early is safer. |
-| Distribution and website direction | C13 | Requester, with the design track | Product name (final or provisional), repository visibility, ownership/licensing direction, and what the public site is for — showcase, demo request, or downloadable release. Approved contact details and copy. Relates to [OD-02](../prd.md#11-open-decisions). |
+| Official SIH26117 documents | C13, but the sooner the better | One teammate | Exact wording, submission deadline, required deliverables, judging criteria, submission/IP terms. Send sources or links, not a summary — this closes [OD-01](prd.md#11-open-decisions) and may change scope, so early is safer. |
+| Distribution and website direction | C13 | Requester, with the design track | Product name (final or provisional), repository visibility, ownership/licensing direction, and what the public site is for — showcase, demo request, or downloadable release. Approved contact details and copy. Relates to [OD-02](prd.md#11-open-decisions). |
 
 ---
 

@@ -1,58 +1,27 @@
-## What changed
+## User Request & Constraints
+<!-- What the user asked for, explicit constraints, and non-goals. Reviewer checks the diff against this. -->
 
-<!-- One paragraph. What does this PR do, and why now? -->
+## Plan & Key Trade-offs
+<!-- Why this approach was chosen and what was intentionally not changed. -->
 
-## Branch flow
+## Executed Changes
+<!-- Concise bullet list of changed areas/files. -->
 
-<!-- Tick one. Automated PR checks run only for the dev -> main release. -->
+## Verification
+- **Ran & passed:** <!-- exact command + observed result, or "None (not authorized)" -->
+- **Not verified / limitations:** <!-- e.g. physical Windows/macOS/Ubuntu walkthrough pending -->
 
-- [ ] `<my-branch>` → `dev` (feature / fix work)
-- [ ] `dev` → `main` (release)
+## Reviewer Focus & Risks
+<!-- Edge cases, security/offline boundaries, lockfile sync, or assumptions to challenge hardest. -->
 
-## PRD reference
+## Safety Checklist
+- [ ] No model weights, installers, signing keys, credentials, private docs, or local DBs committed
+- [ ] Offline-first & Refinix invariants preserved (no silent network/telemetry/cloud fallback)
+- [ ] Branch flow respected (`member branch -> dev -> main`, no AI watermarks)
 
-<!-- Which requirement or focused section does this implement? e.g. "FR-006 and architecture 'Router and scheduler'" -->
+<details>
+<summary>Detailed notes / command output (optional)</summary>
 
-Section:
+<!-- Optional long logs or file-by-file breakdown so the top stays scannable. -->
 
-## Maturity label
-
-<!-- PRD "Product invariants": label features planned, prototyped, verified, deferred, or rejected. -->
-
-- [ ] planned — design only, no working path
-- [ ] prototyped — runs, not yet measured or verified
-- [ ] verified — reproducible evidence attached below
-- [ ] deferred — intentionally not finished; limitation stated
-
-## Evidence
-
-<!--
-Evaluation "Evidence labels": keep decisions evidence-backed and dated.
-Evaluation "Task acceptance sequence", C12–C13: replace projected metrics with measured results.
-
-Paste real output: command + result, screenshot, timing, test run, log excerpt.
-"It works on my machine" is not evidence. If there is nothing to measure yet,
-write "N/A — planned only" and say what would prove it.
--->
-
-## Safety checklist
-
-<!-- Security "Repository content". All must be true to merge. -->
-
-- [ ] No model weights committed
-- [ ] No installers or release binaries committed
-- [ ] No signing keys, tokens, or `.env` files committed
-- [ ] No private documents or real confidential scans committed
-- [ ] No local chat databases committed
-- [ ] Test fixtures are synthetic or explicitly approved as non-sensitive
-
-## AI-assisted output
-
-<!-- CONTRIBUTING "Review": do not merge generated output nobody has reviewed. -->
-
-- [ ] Any AI-generated code or text in this PR has been read and understood by me
-- [ ] N/A — no AI-generated content
-
-## Reviewer notes
-
-<!-- What should the reviewer look at hardest? Any known gaps or follow-ups? -->
+</details>
