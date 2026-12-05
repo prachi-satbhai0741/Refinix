@@ -608,6 +608,33 @@ agent framework, Kubernetes on every desktop, or high-availability coordinator f
 
 ---
 
+## Working Direction / Proposed Ideas (Not Final Spec)
+
+> **Model-Agnostic Agent Protocol:** Treat every bullet in this section strictly as a **working hypothesis**, not an approved specification or binding requirement. Before proposing or writing any code:
+> 1. Inspect the live repository, git history, and [`reviews/OPEN_FINDINGS.md`](reviews/OPEN_FINDINGS.md) to verify what is already implemented, changed, or broken.
+> 2. Research current state-of-the-art tools, open-weight models, and platform constraints at execution time rather than assuming older notes are still optimal.
+> 3. Critically challenge every proposal below—explicitly push back on weak, redundant, or packaging-hostile ideas, and verify dependency/packaging/OS impact before recommending additions.
+> 4. Present a concise, repo-grounded execution plan with binary pass/fail checks for user approval before editing code.
+
+### Strategic context (SIH26117 / industrial sovereign workbench alignment)
+
+Candidate directions under evaluation for post-Beta / finals hardening, building on Refinix's existing strengths (3-OS desktop packaging, repo-aware Code Mode with diff/approval gates, and retained K3s managed-worker infrastructure):
+
+- **Hybrid Edge-to-Server Compute Routing:** Prefer bounded local inference (`Coordinator -> local llama.cpp / Ollama`) paired with dedicated IT-managed on-prem K3s GPU worker nodes (`deploy/k3s/`, `backend/worker/`) and fast (`<3s`) automatic local failover when LAN disconnects, rather than ad-hoc coworker laptop pooling for confidential data.
+- **Pre-Retrieval RBAC + Industrial Corpus:** Evaluate deterministic SQL-level clearance filtering (`classification_level <= user.clearance_tier`) inside existing `db.py` + `retrieval.py` SQLite FTS5 (plus exact equipment-tag boosting such as `V-101`, `P-101A`) over real public OISD standards and synthetic refinery SOP/shift/incident documents, using stdlib `hashlib.scrypt` + HMAC-SHA256 session tokens before considering external auth libraries.
+- **Verified Sandbox Execution & Deterministic Engineering Math:** Build on the existing Ubuntu systemd+Landlock sandbox (`backend/coordinator/sandbox_local.py`) and restricted K3s validation jobs (`deploy/k3s/`), evaluating `gVisor` (`runsc`) hardening where host-verified, to run both Code Mode test suites and zero-LLM-arithmetic Python calculations with `--network=none`.
+- **Office Deliverables Behind Human Approval:** Extend existing stdlib `.docx` (`docgen.py`) and `.pdf` (`pdfgen.py`) paths to cover `.xlsx` (live formulas) and `.pptx` behind existing single-use export approvals, verifying whether stdlib OOXML or hash-pinned libraries fit 3-OS packaging cleanly.
+- **Hardened Sovereign Proof Card & Hash-Chained Audit Log:** Add a stdlib SHA-256 hash chain over audit records in SQLite with a one-click "Verify Audit Chain" tamper check, and expand `observer.py` process-socket sampling where genuinely observable.
+- **Regional Open-Weight Models (No Toy LLM):** Route real Indian open-weight models (English/Hindi/Kannada) through Refinix's existing model-agnostic catalog/router rather than training a small custom LLM.
+- **Critical Stability Backlog First:** Clear or fold high-impact open audit defects ahead of concurrency/failover stress work—especially `R07` (sandbox journal race), `R09`/`R10` (worker capacity/sequence replay), `R74` (Windows credential UAF), `R77` (6 unserialized SQLite writers), `R80`–`R85` (download latency, `206 Content-Range`, macOS/Windows case-folded exclusions, Windows update/FS handling, cold-start double-hashing), `frontend/app/app.js:1236` (`undefined paragraphs` on PDF artifacts), and remaining `AegisForge` → `refinix` K3s/host renames (while preserving `.aegisforge` legacy-store detection in `paths.py`).
+
+### Hard architectural invariants to preserve
+
+- **Lean runtime dependency discipline:** Keep `backend/requirements-runtime.lock` minimal (currently 4 packages: `psutil`, `urllib3`, `securesystemslib`, `tuf`, plus `pypdfium2`). Reject heavy ML/native-extension bloat (such as PyTorch/Docling stacks or unverified native SQLite extensions) unless proven compatible with offline 3-OS packaging.
+- **3-OS desktop packaging viability:** Every feature must stay buildable and runnable across macOS arm64 (`.dmg`), Windows x64 (`setup.exe`), and Ubuntu x86_64 (`.deb`) without requiring end users to run terminal setup.
+- **Honesty in sovereignty evidence (`observer.py` / `proof.py`):** Configuration is not observation. Report exact observed scope (PIDs and time window) and keep unobserved fields explicitly `unavailable` / `not observed`—never fabricate host-wide zero-egress claims.
+- **Single-file SQLite canonical state:** Keep canonical state, FTS5 retrieval, and audit records in single-file SQLite; avoid external vector/graph database sprawl.
+
 # Evidence and status recording
 
 - `docs/evaluation.md` remains evidence/reference, not the product contract.
