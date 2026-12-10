@@ -318,7 +318,16 @@ PY
                 self.assertIn("contents: write", parts["sign"])
                 self.assertNotIn("pages: write", parts["sign"])
                 deploy = parts["deploy"]
-                self.assertIn("ref: ${{ needs.sign.outputs.commit }}", deploy)
+                if "package" in parts:
+                    package = parts["package"]
+                    self.assertIn("needs: sign", package)
+                    self.assertIn("ref: ${{ needs.sign.outputs.commit }}", package)
+                    self.assertIn("actions/upload-pages-artifact@", package)
+                    self.assertNotIn("secrets.", package)
+                    self.assertNotIn("pages: write", package)
+                    self.assertIn("needs: package", deploy)
+                else:
+                    self.assertIn("ref: ${{ needs.sign.outputs.commit }}", deploy)
                 self.assertIn("pages: write", deploy)
                 self.assertIn("id-token: write", deploy)
                 self.assertIn("actions/deploy-pages@", deploy)
@@ -349,7 +358,9 @@ PY
         self.assertIn("environment: beta-feed-refresh", refresh)
         self.assertRegex(refresh, r"schedule:\n    - cron: ")
         self.assertIn("--monitor", refresh)
-        self.assertIn("issues: write", jobs(refresh)["alert"])
+        alert = jobs(refresh)["alert"]
+        self.assertIn("issues: write", alert)
+        self.assertIn("needs: [sign, package, deploy, live]", alert)
 
     def test_the_site_deploy_never_replaces_a_newer_tree(self):
         deploy = self.read("deploy-site.yml")
