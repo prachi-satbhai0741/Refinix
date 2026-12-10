@@ -76,8 +76,23 @@ jobs:
           git push origin "HEAD:refs/heads/main" --force-with-lease="main:$before"
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-  deploy:
+  package:
     needs: sign
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ needs.sign.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: .
+
+  deploy:
+    # Pages can miss a newly uploaded artifact when lookup runs in the upload job.
+    needs: package
     runs-on: ubuntu-24.04
     environment:
       name: github-pages
@@ -87,13 +102,6 @@ jobs:
       pages: write
       id-token: write
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          ref: ${{ needs.sign.outputs.commit }}
-          persist-credentials: false
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: .
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
@@ -141,7 +149,7 @@ jobs:
           [ -n "$ok" ] || { echo "the live feed never became the signed one"; exit 1; }
 
   alert:
-    needs: [sign, deploy, live]
+    needs: [sign, package, deploy, live]
     if: failure()
     runs-on: ubuntu-24.04
     permissions:
