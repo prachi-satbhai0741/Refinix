@@ -7,7 +7,7 @@ must preserve or explicitly version real consumers; contract tests alone do not
 qualify a deployed or published profile.
 
 This implements the shared boundary in
-[architecture §6](../../docs/architecture.md#6-job-and-workflow-contracts).
+[architecture §6](../../docs/archive/architecture.md#6-job-and-workflow-contracts).
 [v1.py](v1.py) owns payload shapes and constants; this document owns their
 transport and persistence semantics. All IDs are canonical lowercase UUIDv4
 strings. Timestamps use `YYYY-MM-DDTHH:MM:SSZ`; durations use milliseconds.
@@ -72,7 +72,7 @@ from, carrying the verbatim source quote. `Proof.citations` is where the
 `citations.resolve` validator finds its evidence; citation IDs are unique within
 a proof. `require_grounded_citations(envelope, proof)` is the coordinator-side
 grounding guard for
-[documents step 8](../../docs/workflows.md#5-documents-workflow). Evidence binds
+[documents step 8](../../docs/archive/workflows.md#5-documents-workflow). Evidence binds
 to one dispatch: it rejects a proof whose workspace, job, attempt or target node
 differs from the envelope, so a superseded retry's proof cannot clear the
 attempt that replaced it. It also rejects a grounded output carrying no

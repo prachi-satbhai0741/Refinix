@@ -4,7 +4,7 @@ Local harness and worker service boundary.
 
 ## Intended boundary
 
-From [architecture.md](../docs/architecture.md):
+From [architecture.md](../docs/archive/architecture.md):
 
 - **Local service** — owns workspace state and serves the loopback-only desktop
   API.

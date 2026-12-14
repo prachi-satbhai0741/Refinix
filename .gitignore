@@ -48,6 +48,7 @@ Thumbs.db
 /weights/
 
 # --- Generated installers and release binaries  (docs/security.md) --------
+/desktop/out/
 *.dmg
 *.pkg
 *.exe
@@ -109,8 +110,6 @@ playwright-report/
 # List both cases because Linux filesystems are case-sensitive.
 CLAUDE.md
 claude.md
-CODEX.md
-codex.md
 .vscode/
 .idea/
 .claude/

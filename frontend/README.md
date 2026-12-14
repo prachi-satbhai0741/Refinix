@@ -4,7 +4,7 @@ Desktop agent application and separate public distribution site.
 
 ## Intended application surfaces
 
-From [workflows.md](../docs/workflows.md):
+From [workflows.md](../docs/archive/workflows.md):
 
 - **Chat** — general local agent and local knowledge.
 - **Documents** — OCR/vision, retrieval, citations, and generated artifacts.
@@ -44,7 +44,7 @@ are outside the runtime. Scoped egress proof still requires independent observat
 
 The Beta UI work reuses these surfaces. Persistent **Settings → Models** follows
 [the catalogue lifecycle](../docs/model-catalog.md#persistent-model-management);
-guided pairing and truthful model/device routing follow [workflows](../docs/workflows.md).
+guided pairing and truthful model/device routing follow [workflows](../docs/archive/workflows.md).
 Do not expose inactive controls as working. The [task graph](../tasks.md#numbered-execution-tasks)
 puts clean packaging on the Beta path rather than deferring it until all production
-features exist. Website/PPT claims follow [release bands](../docs/prd.md#release-bands).
+features exist. Website/PPT claims follow [release bands](../docs/archive/prd.md#release-bands).

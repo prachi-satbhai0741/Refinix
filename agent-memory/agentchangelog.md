@@ -2399,6 +2399,68 @@ work. No repository file change means no changelog entry.
 - verification: Contracts and qualification runner 25 passed. The complete coordinator suite passed 1,119 tests with 29 expected skips. The complete worker suite, including available HTTP tests, passed 217 with 18 expected Windows/POSIX skips. Documents/approval checks passed 324 with 10 skips; focused worker refusal/revalidation checks passed 33; desktop packaging/review/lifecycle passed 85. Python compilation and diff integrity passed. The strict qualification runner exited 1 at the representative-Code sandbox gate and confirmed no artifact was written. Canonical disposable Code source stayed unchanged in focused apply/undo checks; generated DOCX self-test and live disabled-reasoning document reopening passed.
 - remaining: Full Windows qualification is BLOCKED, not qualified: no connected qualified no-network Code sandbox validator, no successful all-six-case artifact and no production Windows profile. No trusted second endpoint was available for a real encrypted paired route. Windows Credential Manager local-machine persistence was unavailable in the observed logon session. Windows packaging/installer/signing/update/recovery and release acceptance were not exercised. Linux remains required and unqualified. Historical evidence and the Ollama baseline are unchanged; artifact admission remains manual and no Git/GitHub write was performed.
 
+<a id="ac-20260924-001"></a>
+## AC-20260924-001 — Ollama 0.34.2 is qualified for Mac Chat only
+- prompt_id: [UP-20260924-001](userprompts.md#up-20260924-001)
+- date: 2026-09-24
+- status: Chat qualified, source-registered, packaged and live-observed; Code, Documents and release acceptance remain unavailable
+- tags: inference-profile, macos, ollama-0.34.2, chat, qualification-artifact, fail-closed, package
+- paths: scripts/qualify_execution.py, scripts/test_qualify_execution.py, backend/contracts/profiles.py, backend/contracts/test_contracts.py, qualification-artifacts/macos/mac17-3-m5-16gb/ollama-0.34.2-qwen3.5-4b-q4-k-m-chat.json, desktop/dist/Refinix.app, agent-memory/
+- summary: Registered one exact Ollama 0.34.2 Mac profile after the real Chat workflow passed with both reasoning modes; no other workflow was promoted.
+- changes: The qualification runner can now select an explicit workflow subset, preserving its all-workflow default and the Code sandbox gate. Added immutable candidate evidence for the exact Qwen digest and a production Chat profile at 8,192 context and 2,048 default/maximum output tokens. Added regressions proving 0.34.2 admits only Chat and 0.34.3 admits nothing. Rebuilt the macOS app from source. No protected document, dependency, model weight or Git/GitHub state was changed.
+- qualification: Chat passed twice through the real coordinator path against Ollama 0.34.2 and the recorded Qwen digest. Reasoning disabled completed with `done_reason=stop`, 18 output tokens and 518 ms; reasoning enabled completed with `done_reason=stop`, a separate thinking channel, 625 output tokens and 16,683 ms. Documents failed closed at the existing 3,072-token production allowance with `done_reason=length`; a 4,096-token diagnostic was not registrable because the production path still requested 3,072, so no Documents profile was added. Code was not run or registered because no qualified no-network representative validator is connected.
+- verification: The artifact independently revalidated and matched the live-generated file byte for byte. The qualifier/contracts group passed 19 tests; coordinator model and desktop packaging checks passed 108 tests; `git diff --check` passed. The rebuilt app passed strict deep code-signature verification, bundle-content validation and packaged/source profile parity. Live packaged status observed Ollama 0.34.2 reachable, the exact model digest verified, `model_available: true`, one local Chat profile, and Chat `state: available`.
+- remaining: Code and Documents stay fail-closed on 0.34.2, and the artifact remains evidence rather than release acceptance. The rebuilt app is running from `desktop/dist/Refinix.app`; the replaced package is recoverable during this session from `/private/tmp/refinix-0342-build.cf6fYL/Refinix.previous.app`. Windows, Linux, paired-worker and public-release gates were not exercised.
+
+<a id="ac-20260924-002"></a>
+## AC-20260924-002 — Capability menu distinguishes installed from qualified
+- prompt_id: [UP-20260924-002](userprompts.md#up-20260924-002)
+- date: 2026-09-24
+- status: implemented, regression-tested, packaged and live-observed
+- tags: capability-state, qualification, documents, code, ui-truthfulness, ollama-0.34.2
+- paths: backend/coordinator/server.py, backend/coordinator/test_desktop_surface.py, frontend/app/app.js, desktop/dist/Refinix.app, agent-memory/
+- summary: The capability menu now reports the actual missing Documents or Code execution profile instead of falsely saying the installed model is absent.
+- changes: Added one shared capability blocker that preserves distinct messages for an unreachable engine, a locally absent model, a model switched off for new work and an installed model lacking an exact workflow profile. Documents and Code reuse it. The reasoning popover now says a model is unavailable for the selected workflow rather than assuming it is not installed. No capability was enabled and no qualification boundary changed.
+- verification: The focused desktop-surface suite passed 36 tests, including the new exact Ollama 0.34.2 regression; JavaScript syntax and `git diff --check` passed. The rebuilt app passed strict deep code-signature verification, bundle-content validation and packaged/source parity. Live packaged status reported Refinix-owned Ollama 0.34.2, Chat available, Search available, and exact qualified-profile blockers for Documents and Code. The rebuilt menu was also observed to render those exact messages.
+- remaining: Documents and Code remain unavailable on Ollama 0.34.2 until their separate qualification blockers are resolved. The replaced package is recoverable during this session from `/private/tmp/refinix-capability-copy.Nf0Wxz/Refinix.previous.app`. No protected document, dependency, model, credential or Git/GitHub state changed.
+
+<a id="ac-20260924-003"></a>
+## AC-20260924-003 — Previous-answer export bypasses Documents inference qualification
+- prompt_id: [UP-20260924-003](userprompts.md#up-20260924-003)
+- date: 2026-09-24
+- status: implemented, regression-tested, packaged and live-observed
+- tags: documents, conversion, capability-gate, ollama-0.34.2, model-free, package
+- paths: backend/coordinator/server.py, backend/coordinator/test_document_generation.py, backend/coordinator/test_desktop_surface.py, desktop/dist/Refinix.app, agent-memory/
+- summary: Write a document is now available in an explicit conversion-only mode when DOCX output works but the selected model has no qualified Documents execution profile.
+- changes: Request-specific admission recognises a no-attachment request to save the previous completed answer, skips model selection and runtime probing for that deterministic route, and reuses the existing `convert_previous_answer` workflow. The capability response exposes the limited mode and its honest summary; a non-conversion request still receives the exact missing Documents-profile refusal before a job is created. Read and Code remain blocked. No frontend branching or new document workflow was added.
+- verification: The three focused coordinator modules passed 98 tests after the two existing temporary-loopback cancellation checks were rerun outside sandbox policy. The exact screenshot phrase completed with `runtime.stream_chat` asserted unused, and new generation remained refused. The rebuilt app passed strict deep code-signature verification and source/package parity. Live status on Ollama 0.34.2 reported Write available with `conversion_only: true`; the UI enabled Send, and one live request completed as `convert_previous_answer` with `model_json: null`, producing a reopened 5,718-byte DOCX containing the prior answer.
+- remaining: New model-written Documents, document reading and Code remain unavailable until separately qualified for Ollama 0.34.2. The replaced package is recoverable during this session from `/private/tmp/refinix-conversion-gate.trvN69/Refinix.previous.app`. No protected document, dependency, model, credential or Git/GitHub state changed.
+
+<a id="ac-20260924-004"></a>
+## AC-20260924-004 — Proposal-only experimental Code qualified on Ollama 0.34.2
+- prompt_id: [UP-20260924-004](userprompts.md#up-20260924-004)
+- date: 2026-09-24
+- status: implemented, live-qualified, regression-tested, packaged and live-observed; full-program and sandbox validation remain unqualified
+- tags: code, experimental-profile, small-edit, ollama-0.34.2, qualification-artifact, package
+- paths: backend/contracts/profiles.py, backend/contracts/qualification.py, backend/contracts/test_contracts.py, backend/coordinator/server.py, backend/coordinator/test_desktop_surface.py, scripts/qualify_execution.py, scripts/test_qualify_execution.py, qualification-artifacts/macos/mac17-3-m5-16gb/ollama-0.34.2-qwen3.5-4b-q4-k-m-code-proposal.json, desktop/dist/Refinix.app, agent-memory/
+- summary: The exact current Mac, Qwen digest and Ollama 0.34.2 profile now admits Code as an experimental small-edit proposal surface only.
+- changes: Added `proposal.small_edit` qualification evidence, a `--proposal-only-code` runner mode that refuses output-limit widening, and exact profile `5543ca0903ce733e36b9b88a964f80865d3ea1816ac3f1b269720742ca76f0f1` at 8,192 context and 2,048 default/maximum output with JSON-schema decoding and both reasoning modes. Capability output labels Code experimental and states that complete-program and sandbox validation are not qualified. Rebuilt and launched the macOS app; no protected document, dependency, model weight or Git/GitHub state changed.
+- qualification: The real Code proposal route passed in both modes against Ollama 0.34.2 and the exact Qwen digest. Reasoning disabled completed with `done_reason=stop`, 140 output tokens and 6,233 ms; reasoning enabled completed with `done_reason=stop`, 251 output tokens and 6,514 ms. Both produced valid structured small edits and left the canonical source unchanged.
+- verification: Qualifier and contract checks passed 14 tests; focused profile, capability and Code checks passed 33 tests; the broader Code/security/profile group passed all 162 tests after its two loopback-only cancellation tests were rerun outside sandbox policy. The rebuilt app passed strict deep code-signature verification and source/package parity. Live status reported Ollama 0.34.2, the exact eligible Code profile, `experimental: true`, and the intended limitation; the Code UI rendered and reported `Ready on this computer.`
+- remaining: The 4B model's representative complete-program workload remains a confirmed quality failure, and no sandbox execution profile is claimed. New model-written Documents and document reading also remain unqualified. The replaced package is recoverable during this session from `/private/tmp/refinix-code-proposal.SVOwxR/Refinix.previous.app`. No release, Windows, Linux or worker acceptance was performed.
+
+<a id="ac-20260924-005"></a>
+## AC-20260924-005 — Chat-backed Read/Write documents and PDF text layer on Ollama 0.34.2
+- prompt_id: [UP-20260924-005](userprompts.md#up-20260924-005)
+- date: 2026-09-24
+- status: implemented, regression-tested, packaged and live-observed; requester verification pending
+- tags: documents, chat-backed, docx, pdf-text-layer, page-references, ollama-0.34.2, package
+- paths: backend/coordinator/server.py, backend/coordinator/docflow.py, backend/coordinator/documents.py, backend/coordinator/pdfrender.py, frontend/app/app.js, backend/coordinator/test_document_generation.py, backend/coordinator/test_desktop_surface.py, backend/coordinator/test_documents.py, backend/coordinator/test_ocr.py, backend/coordinator/test_pdfrender.py, frontend/app/test-composer.cjs, desktop/dist/Refinix.app, agent-memory/
+- summary: When the Documents-selected model has no structured Documents profile but an exact Chat profile, Read and Write run as one bounded Chat call over validated extracted text, and PDFs are read from their PDFium text layer first.
+- changes: Added `_document_execution` (structured / chat_backed / blocked) shared by capabilities, submit and run; Chat-backed skills reuse `_chat_attachments` with native vision off, refuse without usable files, and add a short output instruction; fresh documents are converted by the existing `conversion_blocks` writer with workflow `chat_generated_document` and no provenance in the file; Read answers keep the model text and append a footer that checks `[file p.N]` references (plus the two observed Qwen variants) by exact filename through `retrieval.resolve`, reporting unmatched ones as "Could not be matched to a supplied file and page"; `pdfrender.text_pages` reads text without rendering under existing bounds and marks pages over 40,000 characters as partly read; scan-only PDFs are refused as scans; capability rows add `model_scope: "chat"` and show the Documents model's Chat self-test; the approval note is refused on this route; the model pill checks `model_scope`.
+- verification: Focused document modules passed 400 tests (4 pre-existing OCR-profile skips) and `test-composer.cjs` 65; broader coordinator 1171 and contracts 20 passed, desktop 85 and all frontend 188 passed; worker `test_worker_app` needs absent `fastapi` and two launcher tests need a specific hotspot IP (environment, unrelated). Rebuilt app passed py2app content verification, strict deep codesign and source parity for the four backend files and `app.js`. Live on Ollama 0.34.2 with the exact Qwen digest: "create a document of deep learning summarised" completed in one Chat-profile attempt (text decoder, stop, 641 tokens) producing a readable 16-paragraph DOCX with no model/profile text; previous-answer conversion used no model; the approval note returned 409; DOCX, text-PDF and mixed-PDF reads completed with matched page references after the reference fix; the mixed PDF named its unread page; scan-only PDF was refused before any model call; Stop during Write left no artifact.
+- remaining: Scanned PDFs and pictures remain unavailable; a matched reference proves only that the page was supplied (live answers sometimes cite the wrong page of a supplied file); output is capped at 2048 tokens; document quality is unmeasured; the scan refusal is truncated at 256 characters; requester verification, protected-doc follow-up (deferred D4) and Git handoff remain. Backups: /private/tmp/refinix-phase1-docs.vTH9yn/ and /private/tmp/refinix-phase1-refs.DW5sN7/.
+
 <a id="ac-20261002-001"></a>
 ## AC-20261002-001 — Website product video, pillar, About us and Download Beta
 - prompt_id: [UP-20261002-001](userprompts.md#up-20261002-001)
@@ -2483,3 +2545,971 @@ work. No repository file change means no changelog entry.
 - verification: Parity (pane hidden): hero WebM 720x1280, 31.5 s vs master 720x1280, 31.466 s; evidence WebM 720x720, 16.666 s vs mp4 16.667 s; poster 720x1280 JPEG; screenshots matched at hero 0 s and 6.0 s and evidence 0 s (seeking and later playback were blocked by the hidden pane). Real page: intro currentSrc hero-loop.webm, no hero-loop.mp4 or intro.webm request, poster fetched by the preload link at 15 ms (200), intro box 506x900 (720x1280 ratio, no shift), evidence currentSrc evidence-loop.webm, only the lockup 404s; entry lands at the top; countdown ticks; intro rendered at 1440 dark and 390 light. Simulated: copy without the WebM files and poster -> both clips play their mp4s. Fresh export /private/tmp/refinix-site-publish-20261002-media: 13 assets, 42,699,423 B, all bytes equal source, 12 Docs links to index.html, 78 references resolve (only the 3 lockup placeholders unresolved). node --check of inline scripts, git diff --check and the 4 exporter tests passed.
 - verification (pane visible): approach clip (intro video.mp4) and evidence clip (evidence-loop.webm) each paused on Pause, stayed paused when scrolled away and back, played on Play, paused off screen while playing and resumed on return. Frame parity by mean absolute pixel difference (90x160 hero, 120x120 evidence; unrelated hero frames 29.18 as control): hero 0.5/5/10/20/30 s 4.74-5.95, 15 s and 25 s 4.27 and 2.54 at a one-frame (0.033 s) offset; evidence 0.5-16 s 1.36-2.83; poster closest to master 13.5 s at 2.79.
 - remaining: Real Safari/WebM behaviour, real Reduce motion and the publish itself pending. Publishing replaces public hero-loop.mp4 (15,489,302 B) and evidence-loop.mp4 (4,100,132 B) with the source fallbacks. Git actions and publication need separate approval and push access to refinix-site.
+
+<a id="ac-20261002-008"></a>
+## AC-20261002-008 — Website PRs prepared from isolated committed source
+- prompt_id: [UP-20261002-008](userprompts.md#up-20261002-008)
+- date: 2026-10-02
+- status: source and publishing PRs open and mergeable; not merged or deployed
+- tags: website, publication, github-pages, pull-request
+- paths: frontend/design/, scripts/build-site.sh, scripts/test_build_site.py, agent-memory/
+- summary: Created an isolated source checkout from remote dev 1e79d877, copied only the 13 website/exporter files and appended the existing website ledger entries to dev's ledgers. Committed 1f383fedcc89cd8e02b8faeb845e5509578c113a on codex/website-publication; source PR https://github.com/prachi-satbhai0741/Refinix/pull/65 targets dev and excludes unrelated aditya application commits. Original source checkout/branch and website bytes preserved.
+- changes: Created public publishing fork adityatadge31/refinix-site. Exported from committed source into /private/tmp/refinix-site-publish-committed-20261002; copied bundle into clean publishing checkout without deleting files or changing README/.gitattributes/.nojekyll. Publishing commit 7a2b244cb1b79b4bfb4716acd4a625ff30440397 changes 12 website files; PR https://github.com/vedantsur09/refinix-site/pull/1 targets main. Both PRs attached to this task.
+- verification: Four focused exporter tests passed in the original and isolated source checkouts. Inline script syntax, unique page ids, links/fragment targets, CNAME and source/bundle media/CSS parity passed. Every committed publishing file matches the generated bundle; no file deletions. git diff --check passed. Both PRs observed open and mergeable; this is not a claim of full CI passing. Hosting remains main/root at refinix.runs-on.dev, current upstream main 072bb25. No DNS/Pages settings changed.
+- remaining: Publishing owner must merge PR 1 because current account has pull-only access; source PR merge separately pending. No protected branches pushed, PRs merged or deployment claimed. Post-deployment verification awaits owner merge. Launcher inspection confirmed scripts/refinix uses 10.177.11.113/.160 while aditya tests mock 10.219.115.x; these are two-device demo-network assumptions, unrelated to website publication or user identity. Launcher/test files were not changed or executed.
+
+
+<a id="ac-20261003-001"></a>
+## AC-20261003-001 — Standalone Beta contract and coherent section execution
+- date: 2026-10-03
+- agent: agent
+- status: docs-only
+- prompt_id: [UP-20261003-001](userprompts.md#up-20261003-001)
+- tags: beta, standalone, cross-platform, updates, reuse, agent-execution
+- paths: AGENTS.md, docs/PROJECT.md, tasks.md, docs/releases.md, README.md, docs/README.md, docs/security.md, agent-memory/
+- summary: Aligned seven current instruction/product/release/entry-point documents with standalone three-OS Beta, qualified user-initiated in-app updates and post-Beta mesh execution.
+- changes: Retained phase IDs with Beta order 1 -> 2 -> local 4 -> 5; deferred mesh and peer packaging/acceptance; preserved distributed contracts, local sandbox/approval/data/recovery/offline requirements; required existing-code inspection/reuse and direct major-section completion without further task tiers or delegation; removed active PRD/P-task references from release/readme guidance; preserved renamed-heading anchors; appended ledgers without rewriting existing entries.
+- verification: Reviewed scoped diffs and stale-gate searches; read-only inspection found all 17 added/changed local Markdown links resolve, no conflict markers/duplicate explicit anchors/unmatched fences in seven changed docs, and 31 FR plus 17 OD identifiers remain unique. No application tests, builds, model/device/updater checks or Git writes performed.
+- remaining: No implementation/device/package/updater/release acceptance established by these documentation edits. Active Phase 1 remains unchanged; every advertised Beta profile still needs actual qualification before publication.
+
+
+<a id="ac-20261004-001"></a>
+## AC-20261004-001 — App-managed runtime contract and retained harness decision
+- date: 2026-10-04
+- agent: agent
+- status: docs-only
+- prompt_id: [UP-20261004-001](userprompts.md#up-20261004-001)
+- tags: runtime, qualification, onboarding, updates, langgraph, evidence
+- paths: AGENTS.md, docs/PROJECT.md, tasks.md, docs/model-catalog.md, docs/releases.md, docs/evaluation.md, README.md, docs/README.md, agent-memory/
+- summary: Updated eight documents to make runtime versioning/qualification release-owned, require a pinned app-managed engine isolated from external Ollama changes, and keep the existing harness with LangGraph unadopted pending a demonstrated gap and comparative evidence.
+- changes: Recorded automatic local installation checks distinct from engineering qualification; preserved strict admission/provenance/context/security controls; added managed-engine update/mismatch/recovery acceptance cases; clarified current Ollama source versus preferred unqualified bundled llama.cpp; added OD-18 and sourced orchestration options from official LangGraph documentation; corrected active lifecycle P-task references; appended source-supported runtime-error finding without rewriting historical evaluation body or claiming live diagnosis.
+- verification: Reviewed per-turn diffs against saved dirty-file baselines. Static documentation inspection resolved all 17 added/changed local links, found no conflict markers/duplicate explicit anchors/unmatched fences across eight documents, preserved all 31 FR and prior 17 OD IDs while adding OD-18, and confirmed historical evaluation body plus eight source/security/website files unchanged. Scoped git diff --check passed before ledger append. No application tests, live runtime/model/device calls, downloads, installers, migrations or Git writes ran.
+- remaining: Current runtime-version admission/UI behaviour is not repaired by these docs. App-managed packaging, engine parity, graphical recovery, each OS profile and updater transition remain unimplemented/unverified release work. Continue the existing Phase 1 without a harness rewrite or further task tiers.
+
+
+<a id="ac-20261004-002"></a>
+## AC-20261004-002 — Source-grounded standalone Beta execution handoff
+- date: 2026-10-04
+- agent: agent
+- status: planning-only; implementation-owner coordination pending
+- prompt_id: [UP-20261004-002](userprompts.md#up-20261004-002)
+- tags: beta, planning, code-quality, runtime, review, memory
+- paths: docs/beta-execution-handoff.md, agent-memory/
+- summary: Created the requested execution handoff with source/caller map, retained decisions and trade-offs, four coherent sections, cleanup/performance discipline, exact acceptance cases and an explicit pending independent-review record.
+- changes: Saved the user's core direction as an authorized Codex memory extension note and pinned the current chat. Handoff distinguishes current external Ollama and narrow measured device admission from planned managed-engine/support work, and avoids claiming build automation is an accepted in-app updater. Existing core docs/source/website work was preserved.
+- verification: Read current authority/source, queried the existing Graphify graph without installing/rebuilding, checked all 35 handoff links, inspected document structure and observed git diff --check pass. Hash comparison confirmed 452 baseline source/document files unchanged and both ledger prefixes intact before append. Memory save and sidebar pin returned success. No application tests, builds, runtime calls, installations, downloads, migrations, subagents or Git writes ran.
+- remaining: Computer Use refused access to the running implementation-owner app; no prompt delivered, independent plan received, joint PASS or application implementation established. The handoff contains a ready-to-send prompt and the coordination checkpoint.
+
+
+<a id="ac-20261004-003"></a>
+## AC-20261004-003 — Implementation-owner plan recorded in the Beta handoff
+- date: 2026-10-04
+- agent: agent
+- status: planning-only; review-agent evaluation pending
+- prompt_id: [UP-20261004-003](userprompts.md#up-20261004-003)
+- tags: beta, planning, runtime, schema-safety, updater, sandbox
+- paths: docs/beta-execution-handoff.md, agent-memory/
+- summary: Added the implementation owner's independent assessment and plan to the handoff, updated its state, coordination status and review record, and appended a ready-to-send review-agent prompt. Preparing draft left unchanged for comparison.
+- changes: Sixteen source-cited findings, including a newer-schema overwrite in db.connect, adoption of any listener on the Ollama port, customer-facing terminal commands, prose-only readiness, a fixed-window context indicator and a live-check module shipped in packages. Proposed an engine-agnostic managed boundary with a llama-server adapter decided by a Mac parity rule, device classes, provisioning/onboarding, local Auto, instructions/memory, a Seatbelt-first local sandbox, TUF-based updates, per-OS packaging candidates, cleanup candidates, validation families, a permission/decision batch and a user-facing change summary.
+- verification: Read-only source and authority inspection at HEAD 8c6d7a9. Cited line ranges re-checked against source; all 81 handoff links and anchors resolve and code fences balance (local Python check). No application edits, tests, builds, runtime calls, downloads, installs, subagents or Git writes.
+- remaining: Review-agent evaluation, reconciliation and the user's answers to the prerequisite batch are pending. No implementation, device, package, updater or release evidence exists for anything in the plan.
+
+
+<a id="ac-20261004-004"></a>
+## AC-20261004-004 — Reviewed preset contract and NEEDS FIX plan handoff
+- date: 2026-10-04
+- agent: agent
+- status: docs-only; owner-reconciliation-pending
+- prompt_id: [UP-20261004-004](userprompts.md#up-20261004-004)
+- tags: presets, primary-research, reuse, runtime, recovery, sandbox, review
+- paths: AGENTS.md, docs/PROJECT.md, tasks.md, docs/model-catalog.md, docs/releases.md, docs/evaluation.md, docs/beta-execution-handoff.md, agent-memory/
+- summary: Saved the explicitly requested core direction in a Codex memory extension note; aligned seven documents on research-backed hardware/category presets and recorded an independent NEEDS FIX review while preserving the owner proposal.
+- changes: Added preset schema, brand-versus-hardware matching, supported OS ranges versus observed builds, current-capacity guards and external/Refinix/estimated evidence distinctions. Added primary published model/artifact observations and reuse options, including already-considered llmfit target-profile/JSON planning, upstream runtime controls, Hub acquisition, platform metrics and update tools. Five consolidated findings require preset/reuse reconciliation, usable compatible-data rollback, actual sandbox resource enforcement and accurate observer/native-prerequisite claims. Ready-to-send owner prompt explicitly requires review of the changed docs.
+- verification: Static documentation inspection resolved all 17 new local links, found balanced fences/no duplicate explicit anchors or conflict markers, preserved all 31 FR and 18 OD IDs, the original owner proposal and historical evaluation body, and confirmed 168 source-file hashes unchanged. Scoped git diff --check passed. Source/public primary-record reads only; no application tests, benchmarks, downloads, installs, model/runtime calls or Git writes. Computer Use again refused access to the owner app; no follow-up message delivered.
+- remaining: Owner must inspect the current doc diff and reconcile the five findings in the same four sections. Joint PASS, app implementation, finalized all-OS minimums/presets and package/security/updater acceptance remain unestablished. Direct coordination remains unavailable; user delivery of the prepared prompt is the simple checkpoint.
+
+
+<a id="ac-20261004-004"></a>
+## AC-20261004-004 — Owner reconciliation of R1-R5 recorded in the Beta handoff
+- date: 2026-10-04
+- agent: agent
+- status: planning-only; review-agent re-review pending
+- prompt_id: [UP-20261004-004](userprompts.md#up-20261004-004)
+- tags: beta, presets, reuse, rollback, sandbox, observer, packaging
+- paths: docs/beta-execution-handoff.md, agent-memory/
+- summary: Appended an owner reconciliation accepting R1-R5, with new findings K17-K23, reuse decisions, a journalled binary-and-data recovery design, per-OS sandbox enforcement, a sampled-observer contract, package preflights, revised prerequisites and a reconciled change summary. Updated the handoff state, coordination note, review record and review-agent prompt. Earlier sections unchanged.
+- changes: Key findings: the built macOS bundle embeds Homebrew Python with minos 26.0 while Info.plist claims 12.0 and pypdfium2 needs 13.0; deferred pairing controls remain visible; the window backend is auto-selected; db.connect writes into any SQLite file; llama-server --fit adjusts unset settings and /v1/models needs no API key; macOS leaves RLIMIT_AS/DATA unenforced, so the Seatbelt-first sandbox is withdrawn in favour of an Ubuntu systemd-user-service plus Landlock profile, with Windows Job/AppContainer second.
+- verification: Read-only source, git diff, otool and sysconfig inspection at HEAD 8c6d7a9; public primary records for llama-server, llmfit, huggingface_hub, python-tuf, securesystemslib, systemd v255, apple/container and macOS rlimits. All 125 handoff links/anchors resolve and code fences balance. No application edits, tests, builds, downloads, installs, runtime calls, subagents or Git writes.
+- remaining: Review-agent re-review, joint PASS and the user's answers to the revised prerequisites are pending. No implementation, device, package, sandbox, updater or release evidence exists.
+
+
+<a id="ac-20261004-005"></a>
+## AC-20261004-005 — Internal test-package build matrix and cleanup evidence added to the handoff
+- date: 2026-10-04
+- agent: agent
+- status: planning-only; review-agent re-review pending
+- prompt_id: [UP-20261004-005](userprompts.md#up-20261004-005)
+- tags: beta, packaging, build-matrix, test-artifacts, cleanup
+- paths: docs/beta-execution-handoff.md, agent-memory/
+- summary: Added O.11 (internal macOS/Windows/Ubuntu test packages from one snapshot through one build driver and one dispatched CI matrix, with manifests, checksums, TESTING.md, verified-input caching, rebuild-only-on-change and N/N+1/engine-change build sets on a separate internal trust root) and O.12 (strengthened cleanup rule with scan evidence). Updated O.1, O.8, O.9 (build-environment blocker as item 6), O.10, the cleanup section pointer, review record and re-review prompt.
+- changes: Confirmed by read-only reference scan and grep: db.clear_attachments, db.sources_for_message, db.ArtifactRejected, repo.is_excluded_directory and runtime.installed_models have no references; /v1/status computes the document capability summary, OCR profile and FTS check twice. Authority files unchanged since the prior review (mtimes); proposed one releases.md addition for the internal channel, pending permission.
+- verification: All 132 handoff links/anchors resolve and fences balance; cited repo.py and server.py lines re-read. No application edits, tests, builds, downloads, installs, CI runs, subagents or Git writes.
+- remaining: Windows/Ubuntu packages depend on a native build environment (user-dispatched Actions matrix or team/volunteer hosts). Re-review, plan PASS and permissions are pending; no package, device or release evidence exists.
+
+<a id="ac-20261004-006"></a>
+## AC-20261004-006 — Approved corrected execution handoff delivered
+- date: 2026-10-04
+- agent: agent
+- status: handoff-delivered; required-action-permissions-pending
+- prompt_id: [UP-20261004-006](userprompts.md#up-20261004-006)
+- tags: beta, approval, handoff, source-reuse, recovery, sandbox, build-identity
+- paths: docs/beta-execution-handoff.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: Added the user-approved execution addendum to the existing handoff, preserved earlier proposals, corrected active state/review/coordination and owner prompt, and delivered it directly to the existing implementation-owner conversation.
+- changes: Same four sections; actual-root lifetime locking and coherent-copy SQLite identity/schema preflight; exclusive writer shutdown and journalled data recovery; io_uring/host IPC denial and hard aggregate byte/inode bounds; separate embedded identity/final artifact records with verified reuse. Retained all-OS native packages, existing harness, research-backed presets and reuse-first cleanup. Required permissions are one genuine batch rather than a new planning loop; other protected docs and Git/CI remain separate.
+- verification: Static handoff inspection resolved 117 local links, found unique explicit anchors, balanced fences and one approved-addendum anchor; scoped diff whitespace inspection passed. Computer Use visibly confirmed the sent handoff as Message 9 in the existing owner chat and showed the owner responding. No application edits by this agent, tests, builds, installs/downloads, live runtime calls, Git/Actions writes or release actions.
+- remaining: Detailed owner acknowledgement and missing O.9 action permissions/human facts. No sandbox, runtime, package, updater or release acceptance is implied; native build environments and representative observations are still necessary.
+
+
+<a id="ac-20261004-007"></a>
+## AC-20261004-007 — Section 1 foundation: ownership, admission, managed engine, readiness, presets, build path
+- date: 2026-10-04
+- agent: agent
+- status: partial; Sections 2–4 not started; paused at usage limit
+- prompt_id: [UP-20261004-007](userprompts.md#up-20261004-007)
+- paths: backend/coordinator/{ownership,build_info,engine,local_engine,runtime_llamacpp,readiness,fake_llama_server,db,server,runtime,device,models,repo}.py, backend/contracts/profiles.py, backend/requirements-runtime.lock, desktop/{lifecycle,shell,__main__,refinix,packaging_plan,setup_py2app,build}.py, desktop/engine/{engine-pins.json,fetch.py}, desktop/{refinix.spec,packaging-tools.json,TESTING.md.in,requirements-*-{windows,linux}.lock}, desktop/windows/refinix.iss, desktop/linux/*, frontend/app/{app.js,control.html,test-control-centre.cjs}, scripts/{qualify_execution,engine_parity}.py, new tests.
+- changes: Workspace lock follows the actual database for every entry point; schema admission inspects a private copy and refuses newer/foreign/corrupt/ambiguous stores byte-for-byte unchanged (old connect shown to downgrade 13→12); schema 13 adds model_installs. Managed llama.cpp b11390 engine: pinned fetch with SHA-256, per-launch verification, loopback port, API-key ownership proof, fit off, minimal environment, orphan reaping, GPU/CPU lane choice; adapter keeps the stream contract. Typed readiness replaces the generic ready line. Hardware tiers/presets in profiles.py (no unqualified preset). Mesh controls hidden in Beta; window toolkit pinned with WebView2/WebKitGTK preflight. Removed dead db/repo/runtime functions and duplicate status work. Build driver, locks, spec, Inno and Linux templates prepared; CI workflow not yet written.
+- verification: Observed this session: contracts 20 OK; coordinator 1252 OK (4 skipped) before later engine-lane tests; engine tests 36 OK; readiness 12 OK; ownership/admission 24 OK; desktop 91 OK; build-driver tests 17 OK; Node 192/192. Pre-existing: worker suite needs fastapi; scripts launcher test has 2 IP-drift failures. Live (Mac, loopback): engine and model hashes matched pins; Ollama blob refused by upstream engine; managed qualification passed Chat and Code, Documents with reasoning on hit the 3072-token limit in one of two runs; smoke parity: page reading misread identifiers (MG- for NG-2026-0417); overflow refused; Stop worked; loopback-only; peak RSS ~5.0 GB; 24.7 tok/s warm.
+- remaining: Full parity run with Ollama same-bytes baseline still running in background; Sections 2–4, package workflow, releases.md §2 edit, preset registration from evidence, OCR scope decision, Windows/Ubuntu builds via user-run CI.
+
+
+<a id="ac-20261004-008"></a>
+## AC-20261004-008 — Interrupted Foundation checkpoint preserved and independently reviewed
+- date: 2026-10-04
+- agent: agent
+- status: review/checkpoint complete; implementation partial
+- prompt_id: [UP-20261004-008](userprompts.md#up-20261004-008)
+- tags: beta, checkpoint, static-review, parity, integrity, memory
+- paths: tmp/beta-foundation-checkpoint-20261004T153112Z, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- summary: Preserved 64 mixed dirty-tree source/docs/evidence files in a verified archive with a tracked patch, hashes, integrity receipt and review; wrote the user-requested external memory update note for the next chat.
+- changes: Review records five static findings: database-alias ownership gap, engine exit/record handling, empty foreign SQLite admission, incomplete build/reuse inputs, and Ubuntu distro matching; Windows installer verification needs disposable-host isolation. Recorded the overbroad older Mac sandbox claim as unproven while retaining the approved deferral. Application source and protected docs unchanged.
+- verification: All archived file hashes matched source at capture; 30 Python files parsed without imports/execution; two model files and all 60 local engine manifest entries rehashed successfully. Completed parity JSON read: Code 3/3 both modes; approval note 3/3 off and 0/3 on; general document 3/3 off and 2/3 on; strict Chat 0/3 off and 3/3 on; page reading 0/3. release_accepted=false. Owner counts in AC-007 were not rerun. No application tests, live calls, downloads, installs, builds, host changes or Git writes.
+- remaining: Owner resumes the existing plan, addresses review findings and parity failures, then completes Sections 2–4 and native package/device/update gates. PRESETS remains empty; package.yml absent; no final Beta/release acceptance. Recovery archive excludes weights/binaries/private app data and unrelated untracked media/tmp.
+
+
+<a id="ac-20261005-001"></a>
+## AC-20261005-001 — Foundation review findings fixed: aliases, survivors, admission, build identity, tiers, model bytes, startup readiness
+- date: 2026-10-05
+- agent: agent
+- status: source and offline checks done; requester verification pending
+- prompt_id: [UP-20261005-001](userprompts.md#up-20261005-001)
+- paths: backend/coordinator/{ownership,db,server,engine,local_engine,runtime_llamacpp,readiness,device}.py, backend/contracts/profiles.py, desktop/{lifecycle,__main__,build}.py, frontend/app/app.js, scripts/engine_parity.py, .github/workflows/ci.yml, tests in backend/coordinator/test_{ownership_admission,engine,readiness}.py and desktop/test_{lifecycle,build}.py
+- changes: Store paths are canonicalised (realpath) before locking, admission, connect, the coordinator and startup; hard-linked databases are refused (`alias`). Engine stop/reap forget a process only after confirmed exit; survivors, unreadable identity and missing start time raise `engine_stop_blocked`, keep the record and block a replacement launch; typed readiness code added. Admission refuses an empty SQLite file with nonzero user_version and turns unreadable meta into `metadata`. Build input identity adds interpreter executable/library hashes and origin, host/SDK, Inno Setup binaries digest and the requested trust root; reuse needs a complete, valid, freshly hashed artifact set; the Windows installer identity check runs only with `--disposable-host` and refuses a host with Refinix registered. Linux tiers require distribution `ubuntu` and VERSION_ID 24.04. Install records carry per-file size/SHA-256; status reads compare filesystem identity without hashing, loads re-hash once per launch and refuse/unload changed bytes; status/startup share `Coordinator.chat_readiness`. Adapter closes its loopback socket. CI installs the runtime lock.
+- verification: Observed this session in desktop/.venv: coordinator 1308 OK (4 skipped); contracts 20 OK; desktop 125 OK; deploy/k3s 140 OK; fixtures/c07 32 OK; Node 192/192. New alias tests fail under the previous spelling-based rule (2 failures) and pass now. Pre-existing, out of Beta scope: worker suite needs fastapi; scripts launcher 2 IP-drift failures (deferred mesh launcher).
+- remaining: Ubuntu 26.04 and other distributions need their own evidence before matching; Windows change-time residual noted in FileChecks; package/device/update gates untouched.
+
+
+<a id="ac-20261005-002"></a>
+## AC-20261005-002 — Section 1 evidence: fixture debugging, managed qualification, Mac preset/profiles, releases §2, package workflow
+- date: 2026-10-05
+- agent: agent
+- status: source, offline checks and loopback evidence done; requester verification pending
+- prompt_id: [UP-20261005-001](userprompts.md#up-20261005-001)
+- paths: backend/contracts/profiles.py, backend/coordinator/server.py, scripts/qualify_execution.py, scripts/test_qualify_execution.py, backend/coordinator/test_{engine,document_generation}.py, frontend/app/test-control-centre.cjs, desktop/packaging_plan.py, docs/releases.md (§2 "Internal test artifacts", authorised scope), .github/workflows/package.yml, qualification-artifacts/macos/macos-applesilicon-metal-16g/qualification-managed-b11390-metal-2026-10-05.json
+- changes: Strict Chat fixture with reasoning off: the model replies "unsafe; 2.4" (correct verdict and number, label omitted) 3/3, so it fails the exact shape; checker unchanged, decision left to the user. Page reading: at the 1600 px render the model reads NG-2026-0417 as MG-… deterministically (greedy 3/3) and SOP-MECH-014 varies with sampling; at a 2200 px render all identifiers were read in 5/5 runs (greedy 2, catalogue sampling 3). OCR stays unqualified. Qualification script can claim reasoning modes per workflow. Managed qualification passed Chat (both), Code small-edit proposal (both) and Documents (reasoning off). Registered the macos-applesilicon-metal-16g preset (8192 ctx, 1 slot, all layers, f16 cache, measured peak RSS 4.29 GiB, floors 5 GiB/1 GiB) and three managed profiles bound to that artifact. Documents with reasoning on now runs in the qualified mode with a disclosed route note; the person's model setting is unchanged. Added the authorised releases.md §2 internal-artifact text. Wrote the manually dispatched package workflow (three native lanes, read-only, no secrets, verified-input caches, disposable-host installer check); not triggered.
+- verification: Loopback live runs on this Mac (model and engine hashes re-verified at load). Offline: coordinator 1317 OK (4 skipped); contracts 20 OK; desktop 125 OK; fixtures/c07 32 OK; scripts 38 with the 2 pre-existing launcher failures; Node 194/194; workflow YAML parsed and lane chooser executed locally; build.py --plan ran without building.
+- remaining: Profiles/preset cover one representative device; other M-series Macs, Windows and Ubuntu tiers have no presets. Package workflow needs a user dispatch; Windows runner Inno Setup presence unconfirmed. Sections 2–4 continue.
+
+
+<a id="ac-20261005-003"></a>
+## AC-20261005-003 — Section 2: graphical model download/import/removal and load-time resource admission
+- date: 2026-10-05
+- agent: agent
+- status: source and offline checks done; preview observed; requester verification pending
+- prompt_id: [UP-20261005-001](userprompts.md#up-20261005-001)
+- paths: backend/coordinator/{provisioning,test_provisioning,server,models,local_engine,engine}.py, backend/contracts/profiles.py, desktop/shell.py, frontend/app/{app.js,test-models-card.cjs}, backend/coordinator/test_engine.py
+- changes: New `provisioning.Provisioner` (urllib3, already pinned): user-confirmed download of the catalogue's pinned HTTPS files with streaming SHA-256, resumable staging that is re-hashed before resume, HTTPS-only redirects, disk-space admission, cancel; exact-match import (bytes decide the role; copies, never moves); removal that waits for running work, unloads the engine, deletes the record then the folder. No automatic sweep or retry. TLS verifies certificates and falls back to the OS root file when a packaged Python has none. Endpoints: GET /v1/model/plan, POST /v1/model/download, /v1/model/provisioning/cancel, /v1/model/remove; native import via the shell bridge only (no HTTP path input). Settings → Models shows Download (size), Import files… (desktop window only), progress with Cancel, and Remove… after the impact is shown. Preset admission floors (2 GiB available memory, 1 GiB disk) are checked when a model is about to load; the memory floor is an estimate (mapped model pages excluded), not a measured minimum.
+- verification: Offline: provisioning 21 OK; engine 76 OK; coordinator full suite OK (4 skipped); desktop OK; Node 199/199; scripts unchanged (2 pre-existing launcher failures). Browser preview of a headless coordinator on a scratch workspace: managed engine verified, tier macos-applesilicon-metal-16g matched, readiness `setup_incomplete`, Settings → Models shows "Download (3.2 GB)", /v1/model/plan returned source/licence/revision/sizes/SHA-256/location/free space, no console errors. No download was started.
+- remaining: A real download/import through the packaged app is a device check. Page-reading render change (2200 px) deferred to an OCR qualification decision. Onboarding capability choices and Auto routing not started.
+
+
+<a id="ac-20261005-004"></a>
+## AC-20261005-004 — Section 3: process network observer on Proof Cards; read-only sandbox control check
+- date: 2026-10-05
+- agent: agent
+- status: source and offline checks done; requester verification pending
+- prompt_id: [UP-20261005-001](userprompts.md#up-20261005-001)
+- paths: backend/coordinator/{observer,sandbox_probe,proof,db,server,code_service}.py, backend/coordinator/test_{observer,sandbox_probe}.py, frontend/app/{app.js,test-proof-card.cjs}
+- changes: `observer.Window` records, for each local job (and each Code model call), what Refinix's own processes connected to: a Python audit hook for every coordinator connect/sendto/name lookup, and psutil samples of the engine's sockets every 0.25 s. Stored per attempt in a new nullable `attempts.network_json` column (additive; schema version unchanged, older builds ignore it). Proof Cards show observed public/local-network counts with the observer's coverage note; policy stays `unavailable` (nothing enforces), observer errors withhold counts, remote attempts never borrow this computer's observation. `sandbox_probe.probe` reports, read-only, the Ubuntu profile's controls (user manager, systemd ≥255, seccomp, Landlock ABI, delegated memory/pids/cpu) and always lists the missing aggregate temporary-storage limit; validation is never offered in this build. Shown on Settings → This computer.
+- verification: Offline: observer 13 OK; sandbox probe 5 OK; coordinator suite OK; desktop OK; Node 200/200.
+- remaining: Ubuntu sandbox runner and its hard storage limit need an Ubuntu environment and evaluation of a no-host-change mechanism (udisks loop image is the open candidate; user-namespace tmpfs is blocked by Ubuntu 24.04's default AppArmor userns restriction unless a host profile is added — outside current approval). Observer is observation only; no enforcement claim.
+
+
+<a id="ac-20261005-005"></a>
+## AC-20261005-005 — Section 4 (part): TUF update check/download/offline import, release metadata tool, embedded trust files
+- date: 2026-10-05
+- agent: agent
+- status: source and offline checks done; requester verification pending
+- prompt_id: [UP-20261005-001](userprompts.md#up-20261005-001)
+- paths: backend/coordinator/{updates,test_updates,server}.py, scripts/update_repository.py, desktop/{build,shell,setup_py2app}.py, desktop/refinix.spec, desktop/test_build.py, frontend/app/{app.js,control.html,test-models-card.cjs}, .github/workflows/package.yml
+- changes: `updates.UpdateService` uses python-tuf with the packaged trust root as bootstrap; checks only on request; offers only a signed `<channel>/<lane>/latest.json` whose version is newer, data format not older, numeric minimum OS met, and whose package target's signed custom fields agree; downloads to staging with TUF length/SHA-256 checks, progress and cancel; offline bundles go through the same client and trust state. HTTPS only, no redirects, OS-root TLS fallback. Settings → Updates (version, last check, offer, notes, download, Import update… in the window); no Install control is drawn because in-app install/recovery is not built — the verified package's folder is shown. `scripts/update_repository.py` (init keys outside the repo, publish packages from build manifests with per-lane latest.json, bundle) signs with securesystemslib's bundled pure-Python Ed25519 — internal test keys only. build.py `--trust-root`/`--update-feed` validate and embed `refinix-update-root.json`/`refinix-update-feed.json`, record their SHA-256 and the data-format version in the identity and input digest, and refuse a package missing them; the workflow passes them when `desktop/updates/internal-{root,feed}.json` exist.
+- verification: Offline against a real throwaway signed repository: updates 20 OK, with refusals observed for the intended reasons (wrong signer "signed by 0/1 keys", replayed older timestamp "must be >= 2", plain HTTP, expiry, hash mismatch). Coordinator 1367 OK (4 skipped); desktop 128 OK; contracts OK; fixtures/c07 OK; Node 203/203; scripts 2 pre-existing launcher failures.
+- remaining: No internal trust root exists yet (a key ceremony for the user; not created by the agent). In-app install, data set-aside/restore and per-OS switch/recovery helper; N/N+1 and engine-change package sets via the user's CI dispatch; device/update acceptance.
+
+
+<a id="ac-20261005-006"></a>
+## AC-20261005-006 — Section 4 (part): journalled data set-aside, restore and resume for update recovery
+- date: 2026-10-05
+- agent: agent
+- status: source and offline checks done; requester verification pending
+- prompt_id: [UP-20261005-001](userprompts.md#up-20261005-001)
+- paths: backend/coordinator/{recovery,test_recovery,db}.py, desktop/{lifecycle,build}.py
+- changes: `recovery.Recovery` (workspace lock required at every journal write): set_aside copies the database and WAL (never SHM) with sizes/SHA-256 through temp+fsync+atomic replace; commit; restore moves the attempted version's main/WAL/SHM/journal into recovery/attempted/<version>-<time>/ (nothing deleted), refuses if any unexpected database file remains, and puts verified kept files back atomically; resume finishes an interrupted set-aside or restore by location and hash; any unsafe condition records `recovery_blocked` and changes nothing further. Admission is version-aware: the version being verified may open during an update, a blocked recovery is refused with its own code and reason. Desktop startup finishes an interrupted step before admission, rolls the previous version back to its data during an unfinished update, and commits after the new version starts. Packages' TESTING notes state the update limits.
+- verification: Offline with real SQLite stores and a real lock: recovery 12 OK (interrupted set-aside and restore resumed; changed kept copy and late -journal both block with canonical files byte-identical; old/new/other version admission; desktop startup finishing a restore). Full suites: coordinator 1379 OK (4 skipped); desktop 128 OK; deploy/k3s 140 OK; fixtures/c07 32 OK; contracts OK; Node 203/203; scripts 2 pre-existing launcher failures.
+- remaining: Nothing yet calls set_aside: the per-OS install/switch helper (previous app as helper, process exit verification, binary swap and rollback) needs packaged N/N+1 builds on each OS. No device, package or update acceptance is claimed.
+
+
+<a id="ac-20261005-007"></a>
+## AC-20261005-007 — Prepare a local partial Beta checkpoint
+- date: 2026-10-05
+- agent: agent
+- status: checkpoint prepared; implementation and release acceptance remain partial
+- prompt_id: [UP-20261005-002](userprompts.md#up-20261005-002)
+- paths: backend, desktop, frontend/app, scripts, .github/workflows, docs, AGENTS.md, README.md, tasks.md, agent-memory
+- changes: Recorded the user's local-commit authorization and selected the existing standalone Beta source, build configuration, scope documents and synthetic qualification evidence for preservation. Kept separate website changes, media assets and temporary work outside the checkpoint. No application logic or protected documentation was edited in this checkpoint step.
+- verification: Current branch/status and selected paths inspected; git diff --check passed. Previously recorded implementation checks remain attributed to their original entries; no test suites, models, packages or CI were run for this checkpoint.
+- remaining: Known execution gaps and package/device/update/release acceptance remain open. Local checkpoint authorization does not authorize a push or publication.
+
+
+<a id="ac-20261005-008"></a>
+## AC-20261005-008 — Save verbatim user direction and align the Beta requirements
+- date: 2026-10-05
+- agent: agent
+- status: memory, documentation and copyable planning handoff complete; owner plan/review pending
+- prompt_id: [UP-20261005-003](userprompts.md#up-20261005-003)
+- paths: docs/beta-user-direction-2026-10-05.md, AGENTS.md, README.md, docs/{PROJECT,README,model-catalog,security,releases,beta-execution-handoff}.md, tasks.md
+- changes: Saved the original statement and follow-up verbatim in the requested Codex memory update note first, then in the repository report. Aligned active documentation with upstream/runtime reuse, broad compatible model choice, recommendations instead of model/device/version allowlists, automatic local routing and capacity-aware multiple-model/job support. Preserved tool/data/offline boundaries and distribution deferral; marked the old execution handoff's conflicting proposals historical. Added a planning-only handoff for the user to send and a review rubric grounded in the full statements.
+- verification: Read current source and documentation; verified the report's two statement blocks match the saved memory, report file-link targets exist, and tracked documentation diff whitespace checks pass. No application tests, live models, downloads, CI or Git writes were run. No message was sent to the implementation owner.
+- remaining: Implementation is unchanged. The owner must inspect the updated documents/source and return an execution plan through the user for independent critique; device/package/update/release claims still require observed evidence.
+
+
+<a id="ac-20261005-009"></a>
+## AC-20261005-009 — Add post-execution cleanup to the planning handoff
+- date: 2026-10-05
+- agent: agent
+- status: handoff complete; user-run Git checkpoint pending
+- prompt_id: [UP-20261005-004](userprompts.md#up-20261005-004)
+- paths: docs/beta-user-direction-2026-10-05.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- changes: Added a final cleanup stage for proven unused/replaced code after approved implementation and authorised verification. Recorded the user's request to delete the temporary direction report only after preserving both verbatim statements in repository memory and repairing active links. No code or report was deleted.
+- verification: Inspected current branch/status, changed paths and untracked checkpoint/media inventory. Current branch is aditya, one commit ahead of the local origin/aditya tracking reference. No tests, live models, downloads or Git writes were run.
+- remaining: The user stages, reviews, commits and pushes the current changes. The implementation owner returns a plan for independent review before execution; eventual cleanup remains conditional on complete execution and verification.
+
+
+<a id="ac-20261005-010"></a>
+## AC-20261005-010 — Add the README ownership headline
+- date: 2026-10-05
+- agent: agent
+- status: headline added
+- prompt_id: [UP-20261005-005](userprompts.md#up-20261005-005)
+- paths: docs/beta-user-direction-2026-10-05.md, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- changes: Added a prominent README ownership note at the top of the direction report. Root README work belongs to the teammate; later file-only synchronization from main waits for user confirmation and authorization, followed by normal member -> dev -> main integration preserving the final README.
+- verification: Read current report, branch/status and relevant agent rules. No root README edit, tests, live calls or Git writes were performed.
+- remaining: User confirmation that the final README has reached main and separate authorization for subsequent Git work.
+
+
+<a id="ac-20261006-001"></a>
+## AC-20261006-001 — Both local runtimes, Auto routing, capacity and local admission (A–F)
+- date: 2026-10-06
+- agent: agent
+- status: implemented and checked by the agent; requester verification pending; not Beta acceptance
+- prompt_id: [UP-20261006-001](userprompts.md#up-20261006-001), [UP-20261006-002](userprompts.md#up-20261006-002)
+- paths: backend/contracts/profiles.py; backend/coordinator/{admission,capacity,router,hub,fake_ollama,test_model_runtime}.py (new); backend/coordinator/{runtime,runtime_llamacpp,models,engine,local_engine,provisioning,db,server,readiness,ocr,pdfrender,documents,docflow,identity,code_service}.py and their tests; desktop/{lifecycle,shell}.py; frontend/app/{app.js,control.html,refinix.css} and tests
+- changes: Existing Ollama and the Refinix-managed llama.cpp engine run side by side; the model's origin selects the runtime ("ollama|name", "llama.cpp|id"), with no copied weights. Local candidate profiles replace the team-measurement gate on this computer only (locality, digest, declared capabilities and bounds), while worker/node/dispatch checks stay strict. Auto routing per request with a stored reason; pins are refused, never swapped. Capacity ledger (unified/discrete/CPU; resident weights once, per-job working state, bounded cancellable wait); a resident model reserves no new working state only for the window it was loaded with. Single managed-engine lease queue (b11390 router mode rejected: unauthenticated child listeners). Library of eight pinned Hugging Face entries, explicit Hub browse/resolve, imports without download. Schema 14 adds nullable model_selftests.check_fingerprint. Resume fixes: window-aware residency; install reads serialized on the shared connection (preview found InterfaceError under concurrent status/capabilities); Settings shows model names, runtimes and current Auto picks instead of internal keys.
+- verification: Offline: coordinator 1459 OK (4 skipped); contracts 20 OK; desktop 128 OK; frontend 208 pass; scripts 38 with the 2 known hotspot-address launcher failures; worker 169 with the 1 known missing-fastapi import error (not installed). Loopback live on the Mac: Auto and pinned chats on both runtimes, vision routing for page reading, scan+SOP to DOCX with citations, a reviewable Code proposal with no disk change, concurrent Ollama and managed streams, a fingerprinted OCR self-test, and Ollama 0.35.1 /api/ps reporting the num_ctx sent (same window: no reload; new window: reload). Preview UI: Settings and one Auto chat with its route reason. Ollama and the managed engine started by these checks were stopped.
+- remaining: Requester UI walkthrough. Chat self-test strict-format decision; a second managed model not tested live (no download authorized); protected docs (model-catalog, evaluation and others) still describe the earlier state; section G cleanup awaits named permission. Windows/Linux packages, updater/recovery, local sandbox and network-evidence gates remain outstanding.
+
+
+<a id="ac-20261006-002"></a>
+## AC-20261006-002 — Repair five review findings (Ollama start, Search scans, OCR admission, stale waits, Hub projectors)
+- date: 2026-10-06
+- agent: agent
+- status: implemented and checked by the agent; requester verification pending
+- prompt_id: [UP-20261006-003](userprompts.md#up-20261006-003)
+- paths: desktop/lifecycle.py, desktop/test_lifecycle.py, backend/coordinator/{server,capacity,local_engine,runtime,docflow,documents,hub,test_model_runtime,test_documents}.py, frontend/app/{app.js,test-models-card.cjs}
+- changes: (1) The Ollama supervisor beside the managed engine probes Ollama alone. (2) Search observes the runtimes when it has files, so a scan reaches the page-reading model Auto picks. (3) Page reads go through a job-scoped admitted call; a job's uses of one model share a ledger group and do not add up, and a job's end releases its whole group. (4) A memory wait re-reads residency and the loaded window each retry (Ollama /api/ps, engine state). (5) Hub listings pair projectors per model (named, repository, ambiguous, none); resolve refuses a projector not published for that file and a projector offered as weights; the UI auto-pairs only one unambiguous projector and otherwise asks, text only included.
+- verification: Each new regression failed against the old behaviour and passes now. Offline: coordinator 1468 OK (4 skipped); contracts 20 OK; desktop 129 OK; frontend 210 pass; scripts 38 with the 2 known launcher failures; worker 169 with the 1 known missing-fastapi error. Loopback live: Settings "Start Ollama" beside the managed engine started ollama serve as the coordinator's child and shutdown stopped it; Search over the 3-page scan read every page through the managed Qwen vision model with one admitted reservation per page and none left afterwards.
+- remaining: Requester walkthrough; items listed in AC-20261006-001 remain.
+
+
+<a id="ac-20261006-003"></a>
+## AC-20261006-003 — Stop double-counting loaded memory; pair projectors only on exact names
+- date: 2026-10-06
+- agent: agent
+- status: implemented and checked by the agent; requester verification pending
+- prompt_id: [UP-20261006-004](userprompts.md#up-20261006-004)
+- paths: backend/coordinator/{capacity,server,hub,test_model_runtime}.py, frontend/app/{app.js,test-models-card.cjs}
+- changes: A request needing no new memory is always admitted. Reservations record their window; a fresh reading that shows the model loaded at that window releases the reservation's working state as well as its weights. Each page read takes a fresh residency reading. Hub pairing: only an exact model-name match (named) or an unnamed projector in a single-model repository pairs automatically; related or prefix names and unnamed projectors beside several models are ambiguous, and resolve refuses them without projector_confirmed, which only the explicit choice screen sends. Paired files also offer text only.
+- verification: New regressions fail against the reverted logic and pass now. Offline: coordinator 1473 OK (4 skipped); contracts 20 OK; desktop 129 OK; frontend 210 pass; scripts 38 with the 2 known launcher failures; worker 169 with the 1 known missing-fastapi error. Loopback live: scanned Search "transfer pump" returned inspection-report-scan.pdf page 1 and "discharge pressure" page 2; scan+SOP to Word completed with 3 checked citations, later pages admitted on a fresh reading (resident, window 8192) with the answer reservation released to 0/0; no reservations left; engine stopped.
+- remaining: Requester walkthrough; Chat self-test strictness; platform/package, updater/recovery, sandbox and network-evidence gates.
+
+
+<a id="ac-20261006-004"></a>
+## AC-20261006-004 — Ignore generated desktop review builds
+- date: 2026-10-06
+- agent: agent
+- status: implemented and ignore behavior observed
+- prompt_id: [UP-20261006-005](userprompts.md#up-20261006-005)
+- paths: .gitignore, agent-memory/userprompts.md, agent-memory/agentchangelog.md
+- changes: Added the repository-root-anchored /desktop/out/ ignore rule; retained all local build files and existing staged work.
+- verification: git check-ignore -v matched the output directory, review ZIP and bundled executable to .gitignore:51. git status no longer reported desktop/out/ as untracked; the changed-file whitespace check passed. No tests, staging, commit or push performed.
+- remaining: User stages the ignore rule and ledger appends with the existing checkpoint.
+
+
+<a id="ac-20261007-001"></a>
+## AC-20261007-001 — Model-agnostic routing with fallback, setup and Settings overview, categories, Dependabot, WebView2 bundling
+- date: 2026-10-07
+- agent: agent
+- status: implemented and checked by the agent; requester verification pending
+- prompt_id: [UP-20261007-001](userprompts.md#up-20261007-001)
+- paths: see UP-20261007-001
+- changes: Router ranks any compatible model from recorded evidence (publisher card 3, repository tags 2, runtime GGUF tags 1; never names) into an ordered list; documented limitations or a confirmed runtime incompatibility (picture-in tags while the runtime refuses pictures) remove a model from Auto only; pins keep hard checks and get a warning. Run and Code walk the list through memory admission before an attempt exists; precheck, preview, readiness and run share one task builder; picture questions are classified (transcription/text/visual, ambiguous = visual) and visual questions never take the OCR text route. Browse no longer assumes "general"; version-1 records drop guessed tags. Self-test: line breaks rejected before whitespace normalisation, formatting vs wrong-answer kinds, selftest-v3, schema 15 adds failure_kind and reply_excerpt, matches_now computed on read. Setup: footer button and Settings badge, overview card, hardware from startup, Ollama found/start panel, choices saved in meta, categories with queued downloads and shared disk check (recommend() removed). Settings: technical cards in a Details group, model cards with summary, alert and collapsible details. Windows setup installs a pinned, Microsoft-signed offline WebView2 runtime only when missing; .deb is the main Linux package. dependabot.yml (pip + Actions to dev), lock pin-consistency CI step, ci.yml checks Dependabot PRs into dev. Removed: LocalEngine.facts, engine hints map, router aliases, code_service router import, recommendation UI.
+- verification: Offline final: coordinator 1513 OK (4 skipped); contracts 20 OK; desktop 137 OK (1 skipped); frontend 225 pass; scripts 38 with the 2 known launcher failures; worker suite not run (fastapi missing). Pin check proven to fail on a simulated declaration-only bump. Live, loopback, scratch REFINIX_DATA_ROOT, packaged builds local-review-20261007/b/c: first-run setup, Start Ollama (Refinix-owned, stopped at quit), Use existing models, relaunch kept the explanation hidden, Auto "hi" answered by qwen3.5 Ollama, pinned PaddleOCR ran with a recorded warning, Qwen off gave no_suitable_model instead of PaddleOCR, Word document written, scanned report read (NG-2026-0417, P-204) and searched (page 1). Chat self-test reply captured: qwen3.5 Ollama "unsafe; 2.4" (missing_label). Code proposal live through the source coordinator (f-string diff, nothing written). Real data store unchanged.
+- remaining: D1 (accept the unlabelled self-test answer) awaits the user. Folder connection for Code in the packaged window needs the native picker (computer use unavailable). Windows/Linux packages and device checks, public host, signing/notarisation, updater and other Beta 0.1 gates; Dependabot activation after reaching main.
+
+
+<a id="ac-20261007-002"></a>
+## AC-20261007-002 — Repair the review findings: fallback budgets, picture intent, D1/D9, page-reader fallback, signature binding, Setup
+- date: 2026-10-07
+- agent: agent
+- status: implemented and checked by the agent; requester verification pending
+- prompt_id: [UP-20261007-002](userprompts.md#up-20261007-002)
+- paths: see UP-20261007-002
+- changes: Chat checks each candidate's window and reply allowance (and again after a default-window fallback) before an attempt; Code moves to the next model when the whole-file budget does not fit; pins never fall back. Picture intent: only clear text requests take the read-then-answer route; visual, verification, mixed or unclear requests need vision; a source-dependent request with nothing readable is refused. Removed the tag-absence "image input only" exclusion; D9 adds failure kind "incomplete" (runtime-reported output-limit stop only) that excludes a model from Auto for that task while the result matches; D1 accepts the unlabelled verdict and number; check definition selftest-v4. Page reader chosen from its own ordered list and admitted before the first page, fixed for the job; stored method names the reader and its runtime; extraction record takes model/runtime from the reader's profile. WebView2 signature check passes the path through REFINIX_SIGNATURE_PATH. Setup opens once on first launch (setup.first_opened); the footer link always shows, only the badge is conditional. Removed: image_input_only, the "incompatible" field, Coordinator.enabled_model_for; stray blank line.
+- verification: Offline final: coordinator 1526 OK (4 skipped); contracts 20 OK; desktop 139 OK (1 skipped); frontend 226 pass; scripts 38 with the 2 known launcher failures; worker suite not run (fastapi missing). Live (loopback, scratch REFINIX_DATA_ROOT, builds local-review-20261007d then e): cached managed Qwen imported (3,413,361,504 bytes, manifest c0d7259f…); Ollama stopped → Chat answered by qwen3.5-4b-q4_k_m (llama.cpp); Ollama Qwen off → managed answered; managed off (it was Auto's first choice) → Ollama qwen3.5:4b-q4_K_M answered as second choice; page reading on the managed reader stored "qwen3.5-4b-q4_k_m on Refinix engine"; Chat check v4: Ollama Qwen passed; PaddleOCR failed on formatting (multi_line) this run, so not excluded. First launch opened Setup once (source preview) and the packaged window recorded setup.first_opened. Refinix-started Ollama and the engine stopped at quit; real data unchanged.
+- remaining: Native Code folder picker (user, scratch data); genuine Windows signature/installer run; Windows/Linux packages and devices; signing/notarisation, updater, migration/replacement recovery and other Beta 0.1 gates; Dependabot activation after reaching main.
+
+
+<a id="ac-20261007-003"></a>
+## AC-20261007-003 — Complete the interrupted final repair verification using build 7g
+- date: 2026-10-07
+- agent: agent
+- status: affected repair verification passed on this Mac; not Beta release acceptance
+- prompt_id: [UP-20261007-003](userprompts.md#up-20261007-003)
+- changed: These two ledgers only. Application source was preserved. The prior agent's latest source already refuses requests with no readable attachments, classifies text-only picture requests using whole-request matches, resolves/caches the page reader only when OCR is needed, and combines coordinator-authored system instructions into one leading Chat system message. No rebuild or application-copy cleanup was performed.
+- build: local-review-20261007g, version 0.1.0 internal, macos-arm64. ZIP SHA-256 3e095616d4a30cdc27402416d388c5cd3fe3f4419bc630ee3b842b377b76acc8, 36,029,987 bytes. The 77-file shared application snapshot matches current source: 751f07172b79adc3b8ac990e55821f5580c026d051ad8015951b151ca084e95f.
+- verified: `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m unittest backend.coordinator.test_model_runtime backend.coordinator.test_document_generation backend.coordinator.test_documents -q` ran 316 tests, OK with 1 skipped. The initial restricted run had 5 fake-loopback socket permission errors; the same authorized tests passed with sandbox permission lifted. The prior agent's reported 1533-test coordinator pass and other suites were not rerun or represented as fresh observations.
+- live: Native packaged UI, existing scratch data, Ollama stopped. Inspected the persisted completed notes.txt answer (P-204, 7.9 mm/s versus 7.1 mm/s). Submitted a new Word-writing request on managed Qwen/llama.cpp: completed in 2062 ms, 60 output tokens, normal stop; the saved DOCX contains the supplied title and all three requested steps, passes ZIP CRC inspection, and matches its recorded SHA-256 802a7663d975db57cecd492f657a66a1cd7f02dd15658e86b615f6a662b93ac7. A new malformed-PDF summarisation request refused before any output, with the corrected error wording. Setup remained available while Ready and its explanation reopened. The native Code folder picker connected a disposable folder; a managed-model proposal produced only the requested subtraction-to-addition diff. The proposal was rejected; the fixture stayed unchanged.
+- lifecycle/data: Open-file inspection confirmed the scratch database. Normal Quit stopped the application and owned llama-server; no Refinix/Ollama/llama-server processes remained. Relaunched the same 7g executable with the explicit scratch REFINIX_DATA_ROOT, without building another app. Chat history, the generated document, connected project and rejected proposal persisted; Setup did not force first-launch onboarding again. Final normal Quit exited successfully and left no matching processes. Real coordinator.sqlite3, -wal and -shm byte hashes remained identical across this continuation. The real store's pre-existing schema is 15; no migration or real-data launch was performed.
+- remaining: A cosmetic lifecycle row for document artifact completion displays `attempt start -> undefined` although the saved job/attempt state is completed; not fixed in this verification scope. Genuine Windows signature/installer execution, Windows/Linux package/device qualification, signing/notarisation, updater trust/acceptance and replacement/migration recovery remain release gates. Dependabot activation still requires reaching the default branch through the authorized Git flow. No publication or Git writes occurred.
+
+
+<a id="ac-20261007-004"></a>
+## AC-20261007-004 — Prepare the requested updater and app-consolidation handoff
+- date: 2026-10-07
+- agent: agent
+- status: handoff complete; plan and execution pending
+- prompt_id: [UP-20261007-004](userprompts.md#up-20261007-004)
+- changed: Created agent-memory/handoffs/2026-10-07-refinix-in-app-update-and-consolidation.md with the user's latest words, verified continuation checkpoint, existing update/recovery paths, graphical bootstrap/update requirements, safe duplicate cleanup, full release gates and the next review checkpoint. Appended these two ledgers only.
+- inspected: Current status and focused updater, recovery, native shell, frontend and release/security authorities. Existing update service verifies/stages/imports packages but explicitly lacks in-app installation/relaunch; the current package lacks a configured trust root/feed. The three unpacked review bundles remain present.
+- limitations: No application implementation, build, launch, deletion, tests, live model calls, downloads, data migration, protected-document edits, Git/GitHub writes or publication occurred. Earlier test/runtime observations are attributed to AC-20261007-003, not rerun here. The implementation owner must return a plan for independent review before execution.
+
+
+<a id="ac-20261007-005"></a>
+## AC-20261007-005 — Reconcile v3 and update the updater handoff for public installations
+- date: 2026-10-07
+- agent: agent
+- status: handoff updated; v3 design PASS with required additions, implementation pending
+- prompt_id: [UP-20261007-005](userprompts.md#up-20261007-005)
+- changed: Updated the existing updater handoff in place with the latest verbatim user message, confirmed retention/owned-process boundaries, clean a260d99 baseline, full website-installed application update requirement, main-to-qualified-package/feed release chain, online-only connected header visibility and retained Settings offline import. Added v3 review disposition, archive/recovery clarifications and public OS/package acceptance criteria. Appended the normal ledgers; older ledger entries were preserved.
+- inspected: Entire v3 plan, current status/source, release/security authorities and the internal-only package workflow. The prior five findings are addressed in the proposed design; public package/signing/feed publication is still missing, and passive online hints do not prove Internet/feed reachability.
+- verified: Readback confirmed the latest message is present verbatim, the original verbatim request is unchanged, both approvals and the public/connectivity requirements are present, and previous ledger content is unchanged. `git diff --check` passed; changed paths are limited to this handoff and the two normal ledgers.
+- limitations: No updater source changes, tests, builds, launches, installs, app cleanup, model calls, protected-document edits, Git/GitHub writes or publication. Historical repair evidence remains attributed to AC-20261007-003. Application execution and public release/device qualification remain later authorized work.
+
+
+<a id="ac-20261007-006"></a>
+## AC-20261007-006 — Accept v5 design and update the existing updater handoff
+- date: 2026-10-07
+- agent: agent
+- status: v5 design PASS with implementation clarifications; execution pending
+- prompt_id: [UP-20261007-006](userprompts.md#up-20261007-006)
+- changed: Reconciled the existing handoff with v3 plus v4/v5: no age cutoff for already verified staging; expiry rejection for new imports; header hidden offline in every state; Settings retains local install/import/cancellation/recovery; internal-folder source supports the visibility proof; network observations state their limits. Preserved the raw user requests, approved retention/process boundaries and public release scope. Added mandatory saved signed-evidence/ownership and supported-schema-transition clarifications, carried forward channel/capability foundations, and retained the manual checkpoints without requesting another plan revision. Appended the two normal ledgers.
+- inspected: Entire v5 attachment and the affected v3/v4 clauses, current status, AGENTS.md, PROJECT.md section 26, active tasks, focused release/security clauses and current updater offer/compatibility source. The four v4 review points are resolved at design level. A checksum or unsigned record alone does not authenticate a publisher; a higher schema number alone does not establish a supported transition.
+- verified: Document readback confirmed the committed raw request was retained, website/update boundaries and v5 clauses were present, committed ledger prefixes were unchanged and the only changed paths were the existing handoff and two normal ledgers. `git diff --check` passed. These are documentation checks, not application tests.
+- limitations: No application source, protected-document, data or package changes; no tests, builds, downloads, launches, installs, cleanup, host/network changes, Git/GitHub writes or publication. Design approval and the supplied attachment do not start implementation or establish device/release acceptance. Historical repair evidence remains attributed to AC-20261007-003.
+
+
+<a id="ac-20261007-007"></a>
+## AC-20261007-007 — In-app update: implementation and internal proof to checkpoint (a)
+- date: 2026-10-07
+- agent: agent
+- status: implemented, offline-tested and packaged-proven on this Mac (internal channel, unsigned); not updater/release acceptance
+- prompt_id: [UP-20261007-007](userprompts.md#up-20261007-007)
+- changed: backend/coordinator/{updates.py (sources incl. internal update folder, bounded outer bundles, source-tagged download, kept signed evidence, offline install admission, prepare, eligibility, unreachable wording), app_archive.py (new: bounded app-ZIP checks with acyclic in-app link chains, extraction, tree and bundle verification), recovery.py (update_id/data_root binding, keep previous journal, discard, block, launches never restore/commit), server.py (install gate, writer and request activity, close_for_install, prepare/check-folder/cancel-install/acknowledge routes; refused POST closes its connection), provisioning.py (writer registration, active()), engine.py (reap_recorded_process exposed; logic unchanged)}; desktop/{update_apply.py (new helper, launch gate, resume table, owned-process checks, swap/relaunch/supervise/rollback, sweep), shell.py (install sequence, ui_ready commit, SIGTERM via wakeup fd), refinix.py and __main__.py (helper mode, launch gate), lifecycle.py (commit removed from startup), build.py (--channel, install capability, label/build-number rule, CFBundleVersion, input binding, ditto --norsrc --noextattr, never-index), setup_py2app.py, refinix.spec, updates/internal-root.json and internal-feed.json (public root; keys outside the repository)}; scripts/update_repository.py (bundle naming/atomic write, channel check, qualified_migrations); frontend/app/{app.js (shared header update control, Settings card, lifecycle row fix), index/code/control.html, refinix.css}; tests: test_app_archive, test_update_install, test_update_quiesce, test_update_apply, test_install_flow, test-update-control (new) and updated test_recovery, test_build, test-models-card.
+- verified: desktop/.venv (Python 3.12.13, tuf 7.0.1): coordinator 1574 OK (4 skipped); desktop 180 OK (1 skipped); node --test frontend/app/test-*.cjs 238 pass. Source preview (headless coordinator): no console errors on Chat/Code/Settings, no /v1/updates request on load, honest unavailable state.
+- packaged: fixtures 0.1.0-internal.3 (c341ce38c2314547e114a889d975821ff906ef4a3b35f8be84491ee2e22bbd18) and 0.1.0-internal.4 (417e5a635acdd14de539e0c3c7d9b1ad1ffdb76a1efc107d7ad726d7ab11e92f), internal root 8ceaddd13f7c623187b1c95dd39ec6841e6b18cf8eb419d1cd6c7c42dd19921f; superseded fixtures 0.1.0-internal.1/.2 kept as ZIPs. In scratch roots under the session scratchpad: no update traffic or metadata before a request; folder check, copy with evidence and prepare (offline evidence, extraction, codesign seal, engine check) on real packages; real helper H1 commit in 3 s; H2 new version killed before commit rolled back with newer data kept; H3 helper crash after swap resumed by the next launch and committed; H4 unrelated process from the app blocked and never signalled; bad bundles (unsafe, older, other platform, expired, tampered package, app/offer mismatch) refused; SIGTERM gives an orderly exit. Real ~/.aegisforge store hashes unchanged.
+- found_and_fixed_during_proof: refused POST left its body to be parsed as a new request; resumed helper did not record itself as live; discarded attempts left their expanded app (79 MB).
+- remaining: the user's own Install and restart click and the Wi-Fi observation (checkpoint a), user bootstrap of /Applications/Refinix.app (b), first click-update on real data (c), cleanup of the three unpacked copies (d). Insufficient disk is unit-tested only. Credentials on macOS use /usr/bin/security, so Keychain access is not bound to Refinix's ad-hoc signature; pairing credentials are a deferred feature and were not exercised. No HTTPS feed in this batch; Windows/Linux helpers, Beta root, signing/notarisation, hosting and publication remain later authorised work. No Git/GitHub writes.
+- checkpoints (2026-10-07, later): (a) passed — user's click updated scratch 0.1.0-internal.3 → .4 (handed_off 23:19:21, committed 23:19:24 local), Wi-Fi off/on hid/showed the header icon (user-reported), 0 non-loopback connections from the scratch app in the measured window; Cmd+Q left no processes. Real store backed up with SHA256SUMS to ~/Refinix Backups/2026-10-07-before-updater (matches pre-session hashes). (b) passed — user installed /Applications/Refinix.app 0.1.0-internal.3 (seal ok, no quarantine, not translocated); real data schema 15, no migration. (c) passed — user's first real click-update to 0.1.0-internal.4 (quiescing 23:25:26 → committed 23:25:38); data journal committed for the same attempt; previous 0.1.0-internal.3 and data copy kept; old app and helper exited.
+- found: the Settings page polls status every 10 s and fetches /v1/worker, which makes the coordinator try a previously paired worker at 10.219.115.160:30443 (private LAN, worker port) — seen from both old and new versions, unrelated to updates; pre-existing deferred-mesh behaviour to review separately. Checkpoint (d) cleanup not yet done.
+
+
+<a id="ac-20261007-008"></a>
+## AC-20261007-008 — Enforce the standalone mesh boundary and prepare internal.5
+- date: 2026-10-07
+- agent: agent
+- status: source/offline checks and package preparation passed; primary internal.5 native update, normal Quit and checkpoint (d) pending
+- prompt_id: [UP-20261007-008](userprompts.md#up-20261007-008)
+- changed: Reused server.mesh_enabled for active-peer lookup, preflight, client construction and pairing, so packaged builds cannot contact saved workers or route work remotely. Source development still requires REFINIX_ENABLE_MESH=1; saved pairing rows remain unchanged. Settings requests /v1/worker only when mesh is enabled. Added offline regressions covering repeated observations/routing, direct transport/credential refusal, packaged opt-in refusal, development opt-in preservation and repeated Settings polls; retained remote fixtures explicitly opt into mesh. No deferred mesh code was removed.
+- verified: Focused dispatch/remote Code 96 OK. Full coordinator 1578 OK (4 skipped) with permitted loopback fake servers; the initial restricted run failed because local socket binds were denied. All frontend checks 239 pass. git diff --check passed. Primary disk identity is internal.4 at /Applications/Refinix.app; only that Refinix app process was observed (PID 44160, executable/start time recorded). Its install journal is committed for .3→.4; the three pre-updater backup files match their SHA256SUMS. These fresh observations do not repeat the user's earlier Wi-Fi/UI acceptance.
+- packaged: Cached-input-only updater-n5 / 0.1.0-internal.5, macos-arm64, bundle build 5, internal-test capability, unsigned/ad-hoc seal, schema 15. ZIP 35,838,758 bytes, SHA-256 46adeb724aab7882f51aa1d57ac6c3949bff9b3f6aa6fce615868816dac42270; shared source digest 38e67dce9d054c3539c848501219909f14d5e731dcf08782f09a6b07e2b1afa2. Existing private internal test signer used without key changes; local metadata versions advanced to 3. Real signed bundle .4→.5 passed folder offer, verified copy/staging, offline evidence authentication, bounded archive extraction, codesign seal and engine integrity, and reached ready against an isolated temporary install fixture. No swap or native launch in this preparation proof. Offline result saved in desktop/out/updater-n5/offline-admission-proof.json. Verified update bundle copied atomically to ~/Refinix Updates; the previous .4 bundle is retained.
+- cleanup/evidence: All three older review ZIPs match their manifests and retain a build record. Their unpacked folders remain untouched. A bounded 15-minute read-only process/connection sampler was started for the user's next click-update and normal Quit; /private/tmp/refinix-internal5-network-monitor.jsonl. Sampling is observational evidence, not network enforcement or proof that no transient connection occurred.
+- remaining: User opens Check for updates → Get internal.5 → Install and restart, verifies persisted work, visits Settings, then performs normal Quit. Confirm new app/owned-process exit and sampled worker traffic before checkpoint (d), which may move only the three named unpacked folders to the Bin and unregister them. Public release workflow, Beta root/HTTPS feed, signing/notarisation, Windows/Linux helpers and device qualification remain later separately authorised work. No Git/GitHub writes, protected-document changes, model calls/downloads, real-store migration, credential deletion or app-copy deletion occurred.
+- checkpoint continuation: User reports the internal.5 update completed with no visible issue. Fresh reads confirm /Applications/Refinix.app is updater-n5 / 0.1.0-internal.5, and install/data journals both committed for update_id 0d1d16596b654bd1 (.4→.5, same canonical data root). The old application PID 44160 and helper PID 79409 exited; only the updated primary app PID 79437 remains. The sampler recorded 193 post-commit samples over approximately 3 minutes 20 seconds with no non-loopback connections or observation errors. This is a sampled window, not network-enforcement proof. The previous app remains retained and the three older unpacked folders are untouched. Separate normal Quit and explicit checkpoint (d) cleanup confirmation remain pending.
+
+
+<a id="ac-20261007-009"></a>
+## AC-20261007-009 — Complete normal Quit and the approved primary-app consolidation
+- date: 2026-10-07
+- agent: agent
+- status: checkpoint (d) completed; internal macOS continuation complete, not public Beta release acceptance
+- prompt_id: [UP-20261007-009](userprompts.md#up-20261007-009)
+- changed: Unregistered only the three approved old app paths using lsregister -u and moved their containing unpacked folders through the native macOS Trash API. local-review-20261006/unpacked → ~/.Trash/unpacked; local-review-20261007e/unpacked → ~/.Trash/unpacked 23-52-40-456; local-review-20261007g/unpacked → ~/.Trash/unpacked 23-52-40-464. Full absolute recovery mapping is recorded in /private/tmp/refinix-checkpoint-d-trash-moves.json. Appended these normal ledgers; no source or protected-document edits.
+- verified: User's normal Quit followed by fresh process scans found no Refinix app/helper/engine processes. The monitor recorded 113 consecutive no-app samples after the last app observation at 18:20:59 UTC. All three old folders are absent from their original locations and present in the Bin, and their old paths are absent from the actual user-session Launch Services registry. Spotlight returned exactly /Applications/Refinix.app, whose identity remains updater-n5 / 0.1.0-internal.5 / schema 15. Primary identity and all 15 retained ZIP/manifest/checksum/testing/build-record files have unchanged SHA-256 hashes. The initial sandboxed registry/Spotlight reads returned an empty view; the user-session reads confirmed the result. git diff --check passed.
+- monitor: Stopped only this chat's own sampler after matching its exact script, PID 76840, executable and start time against the first log sample; its observations remain at /private/tmp/refinix-internal5-network-monitor.jsonl. Other historical stale Launch Services entries were outside the three-path cleanup scope and were left untouched; they did not appear in Spotlight's Refinix.app result.
+- remaining: Public release workflow, Beta trust root/HTTPS feed, signing/notarisation, Windows/Linux helpers and device qualification remain separate later work. No Git/GitHub writes, public publication, model/network configuration changes, real-data migration, credential/model/ZIP deletion or wider repository cleanup occurred. Application remains closed after the normal Quit check.
+
+
+<a id="ac-20261008-001"></a>
+## AC-20261008-001 — Repair updater retention, journal and trusted-root failure paths
+- date: 2026-10-08
+- agent: agent
+- status: implemented and offline-tested; source review passes for the three findings
+- prompt_id: [UP-20261008-001](userprompts.md#up-20261008-001)
+- tags: updater, recovery, journal, retention, root-rotation, offline-tests
+- paths: desktop/update_apply.py, desktop/test_update_apply.py, desktop/test_install_flow.py, backend/coordinator/updates.py, backend/coordinator/test_update_install.py
+- changes: Retention now runs under workspace ownership while the install remains committing, before the final committed marker. A subsequent attempt waits for the previous helper to exit; helper observation, timeout and lock adoption bind to the attempt ID, versions and data root. Stale helpers cannot prune or act on another attempt. Existing unreadable, malformed or incomplete install journals refuse startup/preparation; a missing install journal with unfinished data recovery also refuses. Offline authentication reads the newest cached trusted root and requires every consecutive authenticated rotation to it, refusing missing/unreadable history and disagreement at the final root. Optional process/status reads stay permissive. Existing install-flow fixtures now follow the real plan, snapshot, swap and retained-app sequence; returned fake helpers exit.
+- verification: The six initial regression methods failed on the original implementation (12 failures including subcases), confirming the findings. Repaired focused updater paths: 53 tests OK. Full offline coordinator: 1580 tests OK, 4 skipped; full desktop: 187 tests OK, 1 skipped. The final stale-helper/retention/crash checks: 3 OK after adding the lock-adoption assertion. git diff --check passed. Full suites used permitted loopback fixtures and temporary test workspaces; logs are /private/tmp/refinix-review-fixes-coordinator-tests.log and /private/tmp/refinix-review-fixes-desktop-tests.log.
+- remaining: These fixes are in source only. The installed internal.5 application was not rebuilt, launched or replaced, and package/device acceptance of these new bytes remains pending. No public release, Git/GitHub writes, protected-document changes, real-data migration, model calls/downloads, host configuration changes or further app/ZIP cleanup occurred.
+
+## AC-20261008-002 — Guard repeated update actions and prepare internal.6
+- date: 2026-10-08
+- agent: agent
+- status: implemented, offline-tested and internally packaged; native user install pending
+- prompt_id: [UP-20261008-002](userprompts.md#up-20261008-002)
+- related_prompts: UP-20261008-001
+- tags: updater, rapid-clicks, idempotency, internal-package, offline-tests
+- paths: frontend/app/app.js, frontend/app/test-update-control.cjs, backend/coordinator/updates.py, backend/coordinator/test_updates.py, backend/coordinator/test_update_install.py, desktop/shell.py, desktop/test_install_flow.py, desktop/out/updater-n6
+- summary: Repeated update clicks now share one in-progress action; authenticated staged downloads and prepared installs are reused, and the new internal.6 update bundle is ready for the user.
+- changes: The existing frontend busy state is claimed before asynchronous work and redraws both header and Settings, preventing duplicate checks, downloads, import choosers and install calls while preserving explicit retries after cancellation/failure. Coordinator download requests reuse a fully authenticated same-offer stage; damaged cached bytes are refused before a new explicit download. Install preparation shares the metadata-operation lock and revalidates/reuses its existing ready attempt. The native shell takes one nonblocking installation lock before showing confirmation. No new dependencies. Built internal.6/updater-n6 with cached engine inputs, schema 15 and the existing internal trust root, including AC-20261008-001's recovery/root-chain fixes. Signed local feed metadata advanced to targets/snapshot/timestamp version 4; the verified update bundle was placed in ~/Refinix Updates without replacing old bundles.
+- verification: Added regressions failed before repair (frontend: three failures; initial backend/native methods: three failures and one error). After repair, focused Python updater/native paths: 57 tests OK; updater frontend: 15 passed. Full offline coordinator: 1584 tests OK, 4 skipped; desktop: 188 tests OK, 1 skipped; frontend: 242 passed. Package identity/hash, exact shipped frontend/coordinator source and desktop bytecode, complete signed offline authentication, real ad-hoc macOS seal and pinned engine integrity passed. An isolated fixture verified 20 post-download requests reused one file and repeated preparation reused one attempt, then cancelled the expanded fixture without an app swap. Actual update-folder admission is recorded in desktop/out/updater-n6/offline-admission-proof.json; network sockets were blocked (one harmless urllib3 IPv6 loopback capability probe). All 69 pre-existing package/record/update-bundle/primary-identity hashes stayed unchanged. Artifact SHA-256: a7395f97ff1645b42af515bbd2b8467046b450c029fc7f564ce9956b3e5ecddf; update-bundle SHA-256: 790de9413d6de6d0145c8621252bb33e3d2fad12b94e423fc3d7f46bd3bc6ded. Logs: /private/tmp/refinix-internal6-*-tests.log, /private/tmp/refinix-internal6-build.log and /private/tmp/refinix-internal6-admission-proof.log.
+- remaining: /Applications/Refinix.app remains internal.5; the user will install internal.6 and observe the native result. Current changes are uncommitted. Public Beta release, Developer ID signing/notarisation, HTTPS feed and Windows/Linux qualification remain outside this batch. No Git/GitHub writes, protected-document edits, real-data migration, model calls/downloads, primary launch/install, or original-package cleanup occurred.
+
+<a id="ac-20261008-003"></a>
+## AC-20261008-003 — Public Beta update channel, Windows and Ubuntu install helpers, release tooling
+- date: 2026-10-08
+- agent: agent
+- status: implemented and offline-tested; Ubuntu .deb rules natively qualified in an emulated container; device and signing evidence pending
+- prompt_id: [UP-20261008-003](userprompts.md#up-20261008-003)
+- tags: updater, tuf, beta-feed, maturity, deb, pkexec, polkit, windows-job, release-tooling, workflows
+- paths: backend/coordinator/release.py, backend/coordinator/tuf_offline.py, backend/coordinator/install_methods.py, backend/coordinator/updates.py, backend/coordinator/app_archive.py, desktop/update_apply.py, desktop/update_windows.py, desktop/deb_root.py, desktop/install_check.py, desktop/refinix.py, desktop/shell.py, desktop/build.py, desktop/setup_py2app.py, desktop/packaging_plan.py, desktop/windows/refinix.iss, desktop/linux/control.in, desktop/linux/com.refinix.desktop.policy, desktop/macos/entitlements.plist, desktop/updates/beta-feed.json, desktop/python-version-windows.txt, scripts/update_repository.py, scripts/requirements-release.lock, scripts/release_assemble.py, scripts/qualify_deb.py, scripts/refinix, .github/workflows/release.yml, deploy/distribution/workflows/, frontend/app/app.js, tests beside each
+- changes: One release identity (internal/beta channels; preview/accepted/final maturity; ordering key; Debian X.Y.Z~R.S; linear public build number). Beta publisher with encrypted keys, consistent snapshots, separate preview/accepted pointers, no overwrites, forward-only history, advance/refresh/renew/withdraw/rotate/verify/bundle. Client: pointers by maturity, per-format payloads, packages via public TUF calls with redirects only to listed hosts, .deb recovery packages, evidence root continuity. Helper split into mac-app swap, Windows setup run inside a kill-on-close job from process creation with registry snapshot and file-list completeness, and Ubuntu .deb through a pkexec root step (request folder opened without links, copies authenticated with expiry at admission, offline re-check later, dpkg/APT under the front-end lock, recovery by dpkg state, recorded rollback). Builder: Beta labels, preview-test capability, Developer ID inside-out signing + notarisation + DMG, Authenticode hooks, shipped file list, polkit policy, control fields allow-list. release.yml (manual, read-only, designated main commit), distribution-repo deploy/advance/refresh templates, release assembly. Launcher address drift fixed at its cause.
+- verification: Full offline suites on macOS: coordinator 1624 OK (5 skipped), desktop 223+ OK, scripts OK, contracts 20 OK, frontend 242+ pass; new focused tests include test_updates_beta (26, incl. the unchanged e234a0a client reading new internal output and online-key rotation recovering from a fast-forward), test_update_methods (13), test_deb_root (16), test_build (48), test_workflows (10), test_release_assemble (6). Ubuntu 24.04 amd64 container (Docker Desktop, emulated; image ubuntu@sha256:534baea6…): 66 Linux unit tests OK as an unprivileged user and 14/14 native .deb qualification checks passed with dpkg 1.22.6 / apt 2.8.3 (Inst+Conf plan, --reinstall, refusals, admission, install, rollback, held lock, unfinished-work refusals, kill during unpack → same-copy repair, unpacked → configure). The container run found and fixed a real defect: request folders inherited Ubuntu's 002 umask and were refused by root.
+- remaining: Beta trust root/keys (user, offline, CP-A), signing (none ready), Windows native job/installer tests (CI runner or VM), clean-Ubuntu device and pkexec/polkit prompt behaviour, real package builds, website publication and live feed (owners, CP-B). No Git/GitHub writes, publication or protected-document edits yet.
+
+## AC-20261008-004 — Sandbox, cleanup, presentation, website downloads, release workflow repairs and local package builds
+- date: 2026-10-08
+- agent: agent
+- status: implemented and offline-tested; packages built locally for checking only; device testing, signing, publication and Beta acceptance pending
+- prompt_id: [UP-20261008-003](userprompts.md#up-20261008-003)
+- tags: sandbox, landlock, systemd-run, code-apply-modes, native-dialogs, performance, cleanup, sih-removal, website, release-workflow, deb, dmg, ocr-beta
+- paths: backend/coordinator/sandbox_launcher.py, backend/coordinator/sandbox_local.py, backend/coordinator/code_service.py, backend/coordinator/server.py, backend/coordinator/sandbox_probe.py, backend/coordinator/{db,engine,capacity,models,device}.py, desktop/shell.py, desktop/refinix.spec, frontend/app/app.js, frontend/design/{site.html,site.css,docs.html}, scripts/build-site.sh, scripts/release_assemble.py, scripts/measure_performance.py, .github/workflows/{release.yml,package.yml}, README.md, CONTRIBUTING.md, AGENTS.md, tasks.md, docs/{PROJECT,README,releases,security,evaluation,model-catalog}.md, docs/workflow-diagram.html, frontend/design/assets/README.md, tests beside each
+- changes: Ubuntu Code sandbox (provisional): a launcher on the system Python under `systemd-run --user` with no address families, a system-call filter, no new privileges, no namespaces and resource limits, Landlock confining files to a fixed-size workspace image, self-checks and an input digest; Code validation bound to proposal, inputs, command and profile; Apply modes `sandbox_validated` and an explicit, audited `unsandboxed`. Native error dialogs on Ubuntu (GTK → zenity → stderr). Performance harness (no optimisation justified). Dead code removed (ten unused functions); old checkpoint, presentation brief/PDFs and ignored build output moved to the private archive with a hash manifest. Current public presentation without SIH branding; repository renamed to Refinix in docs. Scan reading labelled Beta in the app and catalogue. Website: the 10 October countdown and "private for now" labels replaced by a tester-preview section whose download cards build-site.sh renders from a release's release.json (files only from that release's download folder, with SHA-256; unsigned platforms shown unavailable with the reason); owner publish commands updated. Release workflow repairs found by building: Windows/Ubuntu jobs installed only part of the packaging plan's locks (the bundle would have lacked the update client, psutil and PDF rendering), the Ubuntu job lacked libpython3.12 (PyInstaller refuses without it), the .deb qualification step used the wrong arguments, interpreter and guard, and feed-signing tests ran before their lock; macOS internal job lacked its build lock. Documented the one-time Beta key/root setup and that the first public build number is 7 or higher (internal builds 1–6 exist on the release Mac).
+- verification: Final offline suites on the Mac (Python 3.12, Node): coordinator 1635 OK (5 skipped), desktop 224 OK (1 skipped), scripts 62 OK, contracts 20 OK, frontend 247 pass; `git diff --check` clean. Ubuntu 24.04 amd64 container (emulated): the real `.deb` and AppImage of `0.1.0-preview.1` built the release.yml way in 45 s, then `qualify_deb.py --real` passed 23/23 (dpkg 1.22.6, APT 2.8.3: update rules, real control fields and files, APT install with dependencies, installed tree = file list, root entry refuses without pkexec); feed-signing Linux tests 42 OK once the release lock was installed. Release assembly and the site export ran on that package. macOS: unsigned Beta ZIP + DMG (public build 7) built in 20 s; DMG checksum valid, ad-hoc signature verifies, Gatekeeper rejects as expected, LSMinimumSystemVersion 26.0 (Homebrew Python). Website export checked in the browser at phone and desktop widths with no console errors. Landlock ABI 8 enforcement observed in a native arm64 container. Performance: launch to first status 330 ms, status 4.3 ms median, idle 0% CPU / 107 MB, 3-page scan render 111 ms, 256 MB update stage 326 ms + admission 200 ms. Incident: launching the packaged Mac app for a smoke check used the default data folder (the packaged entry ignores development flags); it ran the same idempotent post-update tidy-up internal.6 runs, kept the previous app and data copy, and migrated nothing (schema 15 both); later package checks read bundles without launching them. Not run: systemd-run/udisks sandbox properties, any Windows build or check, any device walkthrough, signing, publication.
+- remaining: Beta keys/root (user, offline), CP-A commit and member → dev → main, Windows build on the hosted runner, signing (none ready), owners' Pages/environments/About settings, CP-B publication, device walkthroughs (Ubuntu desktop, Windows PC), Codex deep review, one repair batch, Beta acceptance.
+
+
+<a id="ac-20261008-readme-sync"></a>
+## AC-20261008-README-SYNC — Copy only the final README from main
+- date: 2026-10-08
+- agent: agent
+- status: README synchronized; release-policy/doc/screenshot changes handed back to the implementation owner
+- prompt_id: [UP-20261008-README-SYNC](userprompts.md#up-20261008-readme-sync)
+- changed: Replaced only root README.md with GitHub's exact file from main commit 01928744466d75ad6f52064db450c7ca75c743b0; appended the normal ledgers. No merge, branch change, commit or push.
+- verified: GitHub blob SHA-1 11816fce2bae41d2e48330e24603fa24a714a2c2 matches the downloaded UTF-8 bytes; local README readback SHA-256 af2552d9a505283e3e25ff873f907a54c70dac3724a0a2884b5f9c74f38630bc matches. The prior dirty README is preserved at /private/tmp/refinix-readme-before-main-20261008-9z611f2j/README.md; adjacent sync-record.json records both hashes and the source identity.
+- findings: The current release assembler/docs still require platform signing; a coherent owner change is needed for the user's unsigned public Beta direction. The imported README preserves the teammate's final structure and includes older implementation-status paragraphs needing targeted owner reconciliation. Latest owner entry AC-20261008-004 reports Mac ZIP/DMG and Ubuntu packages built for checks, Windows build pending; those checks were not rerun here.
+- limitations: No app source changes, other protected-doc edits, screenshots, tests, builds, installations, live model calls, release publication, Git/GitHub writes or messages to the implementation owner occurred. Real screenshots, current Beta presentation, platform download/install verification and device acceptance remain owner work.
+
+<a id="ac-20261010-segment1-repair"></a>
+## AC-20261010-SEGMENT1-REPAIR — Recovery safeguards and native CI repairs
+- date: 2026-10-10
+- prompt_id: [UP-20261010-SEGMENT1-REPAIR](userprompts.md#up-20261010-segment1-repair)
+- changed: Loop ownership checked before sandbox unmount; damaged Ubuntu current-attempt authority refuses admission without pruning recovery; native report/exit gates fail closed; public verification checks requested website/package version. Bounded APT setup shared by four workflows, with one official mirror fallback. Windows native fixtures clean up their process trees. Focused regressions and approved evaluation/tasks evidence updated.
+- verified: Coordinator 1656 tests OK (16 skipped), desktop 253 OK (6 skipped), scripts 75 OK, contracts 21 OK, frontend 248 passed; focused recovery/CI/public regressions 73 OK; four workflows passed actionlint; diff whitespace clean. Hash-pinned test dependencies installed only in a temporary environment. Initial broad checks needed approved loopback fixture access and the missing pinned packaging dependency.
+- remaining: Fresh native qualification on the repaired commit, then production keys/root and user merge/publication checkpoints. Earlier run 37981019381: Windows unit failure, Linux APT stall/cancel, Mac lane success under the earlier gate. No production keys, app/data install, real models, dev/main merge or public release touched.
+
+## AC-20261010-SEGMENT1-NATIVE-REPAIR — Fix failures exposed by the repaired CI gates
+- date: 2026-10-10
+- changed: The shared Ubuntu build action exposes only system gi/cairo in an isolated virtual environment, preventing unrelated runner AWS/OpenSSL imports. Package-launch and update-journey status reads allow 10 seconds for bounded runtime probes. Regression checks preserve scratch-root identity and refuse missing toolkit bindings.
+- observed: Run 37988624319 at 0aa4645: Linux APT 18 seconds, builds passed, native signing-unit imports failed on inherited OpenSSL; Windows native units and both builds passed, package checks 5/6 (launch probe timed out while the app served requests). Local worker 217, deployment fixtures 140 and C07 fixtures 32 passed after completing the temporary test environment.
+- remaining: Hosted qualification of the follow-up commit and the agreed production-key/manual checkpoints.
+
+## AC-20261010-SEGMENT1-GTK-METADATA — Preserve GTK version metadata in the isolated build
+- date: 2026-10-10
+- changed: Link only PyGObject/pycairo egg-info alongside gi/cairo, preserving GTK isolation and the exact distribution version metadata required by PyInstaller's hook.
+- verified: Inspected the repository hash-pinned PyInstaller 6.22.3 Linux wheel without installing it; hook-gi reads importlib metadata for PyGObject. Workflow regression proves the selected metadata is discoverable and unrelated packages stay excluded; actionlint and whitespace checks passed.
+- observed: Run 37989900925 at 27915ee: Ubuntu GTK import passed but build hook failed without metadata; Windows package qualification plus update and rollback journeys passed after the timing fix. Fresh full native qualification remains required.
+
+## AC-20261010-SEGMENT1-INTERRUPTION-QUALIFIER — Recognise a safely discarded interrupted setup
+- date: 2026-10-10
+- changed: The interrupted-update qualifier recognises the existing cancelled/discarded terminal states only with the old installed version, matching shipped file manifest and unchanged saved work. Production recovery logic is unchanged.
+- verified: Focused workflow/public/journey regressions 24 passed, including rejection of a wrong version or incomplete restored tree. The isolated GTK metadata regression and four-workflow actionlint passed; fresh native qualification remains required.
+- observed: Run 37989900925 Mac package and all three journeys passed; Windows package, normal update and rollback passed before the interrupted-setup qualifier waited on an unrecognised recovery state.
+
+## AC-20261010-SEGMENT1-UBUNTU-SCRATCH-HOME — Respect the root updater's home boundary in CI
+- date: 2026-10-10
+- changed: Ubuntu journey fixtures live inside the runner user's home, as the real root updater requires. A failed bundle import or update preparation stops that journey promptly; interruption polling also recognises an already-ended attempt. Production filesystem restrictions are unchanged.
+- verified: Focused workflow/public/journey regressions 26 passed, including home placement despite a different system temporary folder and failed prerequisite refusal. Run 37991781158 at b8fbc81: Ubuntu setup 19 seconds, Ubuntu/Windows builds and package qualifiers passed, Mac package and 24 journey checks passed. Remaining native recovery and floor checks are pending.
+
+## AC-20261010-SEGMENT1-RECORDED-HELPER — Target the actual helper and retain diagnostic evidence
+- date: 2026-10-10
+- changed: Interruption qualification kills the helper identified by the update journal's PID, creation time and executable, then waits for death, instead of scanning command-line text. Native app/helper logs and helper status are retained inside report artifacts; user data and signed bundles are excluded.
+- observed: Run 37991781158 Windows package 6/6, normal update and rollback passed; interrupted recovery stayed at installer_running with N+1 installed (journey 22/24). This is not a passing recovery path. The follow-up qualifies an exact recorded-helper kill and preserves diagnostics for any remaining application defect.
+- verified: Focused qualification/workflow regressions 26 passed; native rerun is required.
+
+## AC-20261010-SEGMENT1-BOOTSTRAP-FUSE — Recover before application imports and use rootless storage
+- date: 2026-10-10
+- observed: Run 37995379252 at 5a4a052: Ubuntu package 29/29 and update journeys 25/25; sandbox UDisks authorization failed in the headless session. Windows package 6/6 and journeys 22/24; exact helper death was confirmed, but the partial installation failed to import pydantic_core before recovery (resume_count stayed zero). Mac package/journeys and the oldest macOS runner passed.
+- changed: Packaged startup uses the existing workspace lock and recovery gate before application imports; device profile imports are deferred until needed. Linux prefers the existing FUSE backend, journals the mount before launching it, preserves image/resource/security limits and retains failed cleanup for retry.
+- verified: Fresh-process regression proves a missing application dependency cannot prevent recovery handoff or cause database admission. Desktop suite 254 tests OK (6 skipped); coordinator 1657 tests OK (16 skipped); focused update/path/sandbox checks 134 OK; final startup/FUSE group 37 OK, including interrupted-mount cleanup. Native follow-up remains pending.
+
+## AC-20261010-SEGMENT1-MOUNT-PATHS — Detect escaped paths during sandbox cleanup
+- date: 2026-10-10
+- changed: Decode mountinfo's octal escapes once when matching a mount point or source, preserving detection for data folders containing spaces or literal backslashes.
+- verified: Sandbox suite 23 tests OK, including escaped paths and rejection of recursive decoding; whitespace check clean. A native run at the final source commit remains required.
+
+## AC-20261010-SEGMENT1-SYSTEMD-CONTROLS — Use the transient API's deny-all representation
+- date: 2026-10-10
+- observed: Run 38053285944 at 1bd7afe: Windows package 6/6 and journeys 25/25, including restored N and unchanged work after helper death; Mac package/journeys passed. Ubuntu package 29/29 and journeys 25/25 passed, but systemd rejected literal none before the launcher started. FUSE mount and cleanup worked.
+- changed: Use the systemd-run empty address-family allow-list (manager stores deny-all); explicitly permit only the three Landlock setup syscalls absent from systemd 255's service group, retaining the existing denials. Require actual cancellation/deadline reasons and observed truncated output in qualification. Preserve the normal Mac/Linux native error dialog; partial Windows uses the existing helper message.
+- verified: Inspected upstream systemd v255 serializer, manager setter and syscall groups. Offline coordinator 1659 tests OK (16 skipped), desktop 255 OK (6 skipped), scripts 82 OK; final focused sandbox/startup/qualification group 41 OK. Native correction remains pending.
+
+## AC-20261010-SEGMENT1-BOUNDED-OUTPUT — Retain the sandbox closing record after large output
+- date: 2026-10-10
+- observed: Run 38054409695 at 34e8761: Windows package 6/6 and journeys 25/25 passed; Mac lane passed. Ubuntu package 29/29 and journeys 25/25 passed; sandbox 6/7 passed, with only large output losing the closing report.
+- changed: Parse unittest's summary from a bounded ending tail, emit capped output before the small closing JSON and preserve the parent's existing nonce, output limit and pass controls.
+- verified: Focused sandbox/qualification group 26 tests OK, including a two-million-byte output test and actual launcher-to-parent protocol. Coordinator suite 1660 tests OK (16 skipped). Native checks remain pending.
+
+## AC-20261010-SEGMENT1-NATIVE-PASS — Complete source/native qualification through CP-A
+- date: 2026-10-10
+- verified: Run 38055591709 completed success at d109b49f6c9bdc4b72bda9f347c6481442f96984. Windows Server 2025: shared units 88 OK (5 skipped), native 5 OK, package 6/6, journeys 25/25. Ubuntu 24.04: shared units 88 OK (2 skipped), Linux 84 OK (1 skipped), package 29/29, journeys 25/25, sandbox 7/7 with real confinement, cancellation, deadline, capped output and clean teardown. macOS 15: units 88 OK (2 skipped), package 6/6, journeys 24/24; macOS 14.8.9: floor launch, merged package 7/7 and journeys 24/24 passed on the same package bytes. Every recovery resumed the helper and preserved saved work; Windows restored N, the other lanes completed N+1.
+- changed: Record the final qualified source commit and results in docs/evaluation.md and tasks.md; this closing update changes only those documents and this ledger. Repairs were pushed via aditya with plain Git messages and no agent trailers.
+- remaining: CP-A production Beta keys/root and affected checks, member-to-dev-to-main, exact public release-byte qualification, CP-B publication and physical-device walkthroughs. No production keys, user app, model runtime or published feed changed; throwaway .901/.902 packages remain never publishable.
+
+<a id="ac-20261010-beta-public-root"></a>
+## AC-20261010-BETA-PUBLIC-ROOT — Prepare the production public trust root
+- date: 2026-10-10
+- changed: Copy the user's public root byte for byte to desktop/updates/beta-root.json; update the previously approved results records in tasks.md and docs/evaluation.md to distinguish verified public metadata from user-reported encrypted cloud backup.
+- verified: Public root SHA-256 178eebae99d1cf1d621fbacf34ed521b8ec98097f3c46c50634d6518fa567101; valid self-signature, version 1, four distinct role keys with threshold 1, consistent snapshots, unexpired through 2027-10-10T14:39:33+00:00. Existing desktop.build.update_files accepted the root and HTTPS feed. No private-key contents or passphrases accessed during this preparation.
+- remaining: Commit/push and affected package qualification; reconcile docs/releases.md's offline custody with the user's encrypted iCloud/Apple Passwords decision under explicit permission; member-to-dev-to-main owner merges, website owner settings/secrets, exact release-byte qualification and CP-B approval/publication. Cloud upload/recovery remains user-reported, not independently checked. No packages built or publication performed.
+
+<a id="ac-20261010-refinix-cleanup-key-protection"></a>
+## AC-20261010-REFINIX-CLEANUP-KEY-PROTECTION — Clean generated work and protect release keys
+- date: 2026-10-10
+- changed: Remove 309 generated source bytecode files, 24 superseded Segment 1 logs and one completed upstream-inspection wheel: 334 files, 12,068,695 bytes. Exact allow-listed inventory/results remain in /private/tmp/refinix-cleanup-20261010.json. Retain final passing logs, release environment, installers/recovery proof, private archives, apps/data/models and all key copies; no unrelated files removed.
+- protected: Metadata-only operations set the original production folder and the two renamed local/iCloud folders to 0700, each keys folder to 0700, and all four role PEMs per copy to 0600; hide only the keys folders in Finder. No private-key contents or passphrases accessed. Same-user agents can still read encrypted files; Finder hiding/permissions are not a boundary against those agents.
+- changed_source: deploy/distribution/workflows/advance-feed.yml and refresh-feed.yml create unique owner-only temporary key directories under umask 077 and remove them on shell exit, including failed signing. Add a dummy-key lifecycle regression in scripts/test_workflows.py.
+- verified: Six TestFeedWorkflows checks passed, including both templates' real shell success/failure cleanup and directory/file permissions using synthetic keys; bash syntax checks passed for all seven template run blocks; git diff --check passed. Scan of 379 current tracked source files found no private-key markers or common GitHub/provider token patterns; local-history secret-file-name check returned none. Current public aditya/source and main/website trees contain no matched secret-file paths. Source Actions API reports zero repository secrets and no environments.
+- limitations: Website secret settings returned HTTP 403; no owner settings changed, no Git writes, no push/deployment. Filename/pattern checks do not establish an exhaustive secret audit of every historical blob or log. Backup recovery and iCloud upload completion remain unverified; custody documentation and release integration approval remain open.
+
+<a id="ac-20261010-beta-root-integration"></a>
+## AC-20261010-BETA-ROOT-INTEGRATION — Integrate the approved production public root and custody record
+- date: 2026-10-10
+- changed: Add desktop/updates/beta-root.json and record the user-approved encrypted local/iCloud PEM custody with Apple Passwords passphrases in docs/releases.md; update tasks.md and docs/evaluation.md to remove the resolved custody-approval checkpoint. Record shared Apple-account dependency and distinguish the exception from docs/security.md's offline default.
+- scope: Commit only the public root, those three approved documentation/evidence files and the two ledgers through aditya with a plain message. Preserve the three uncommitted temporary-key workflow/test changes for separate Git scope.
+- verified: Current public-root signature, expiry, four distinct threshold-1 roles and public-only key fields passed; SHA-256 remains 178eebae99d1cf1d621fbacf34ed521b8ec98097f3c46c50634d6518fa567101. Existing Beta build-input validator passed. Staged inventory contains only the six approved paths, matches their working bytes and has no private-key/common-token pattern matches; staged diff whitespace check passed.
+- remaining: Owner member-to-dev-to-main merges, website owner setup, exact production-root package qualification and CP-B publication approval. No private-key contents/passphrases accessed; no production package, live feed or installed user app changed. Push/PR result is reported after it is observed.
+
+<a id="ac-20261010-main-ci-repair"></a>
+## AC-20261010-MAIN-CI-REPAIR — Install the missing release-test dependencies
+- date: 2026-10-10
+- observed: Release PR #70 Main CI run 38065959834 failed with 28 errors, all ModuleNotFoundError for cryptography in Beta update tests generating throwaway keys. PR Flow Guard passed. Main CI omitted scripts/requirements-release.lock, which qualification and release workflows already install.
+- changed: Add the existing hash-pinned release-tooling installation before Python checks in .github/workflows/ci.yml. No package dependency, runtime, signing key, workflow trigger or security boundary changes. Preserve the separate temporary-key workflow/test repairs outside this CI repair commit.
+- verified: All 54 focused update/workflow/dependency checks passed. The full local CI-equivalent run passed: contracts 21, coordinator 1660 (16 skipped), worker 217, deploy/k3s 140, fixtures/c07 32, scripts 83, and frontend 248. An initial sandboxed coordinator attempt could not bind loopback fixtures; the authorised rerun with fixture access passed. git diff --check passed.
+- limitations: Local Python 3.14.6 and Node 26.7.0 differ from CI's Python 3.13 and Node 24; hosted Main CI must run on the updated dev-to-main PR after the user merges the repair into dev. Local scripts checks include the preserved uncommitted temporary-key regression. Owner merges, production package qualification and publication remain pending.
+
+<a id="ac-20261011-checkout-bytes"></a>
+## AC-20261011-CHECKOUT-BYTES — Build the committed bytes on every platform
+- date: 2026-10-11
+- observed: Beta packages run 38078049278 (main 6080e4d, 0.1.0-beta.1, build 8, bs-0101) passed every job and native qualification, but release_assemble.py refused: the Windows setup disagreed about shared_snapshot_digest, trust_root and update_feed. Windows runners check out with core.autocrlf=true and the repository had no line-ending policy; CRLF copies of beta-root.json and beta-feed.json hash to exactly the Windows manifest values (1de957aaeaf7…, 7e81065aabc4…). macOS and Ubuntu embed the committed root 178eebae…a567101. The run's artifacts are kept as evidence and are not publishable.
+- changed: Add .gitattributes `* text=auto eol=lf` (no renormalisation; the index held no CRLF or mixed files). Add TestCheckoutKeepsTheCommittedBytes to desktop/test_build.py, which qualify.yml and release.yml run before packaging: real build inputs (root, feed, shared sources, the Inno Setup script, ICO/PNG binaries) committed to an isolated Git fixture and freshly cloned with core.autocrlf=true must match byte for byte; a no-policy control must rewrite the root; the build's own checkout must hold no LF-stored text rewritten to CRLF. Assembly agreement checks unchanged.
+- verified: New class 3/3; a scratch no-policy autocrlf clone reproduced the exact Windows root/feed hashes with the PNG unchanged, and ls-files --eol flagged both files. Pre-packaging suites (desktop.test_build, test_update_methods, test_qualify_control, test_review_fixes, test_engine_fetch, coordinator test_windows_durability) 91 OK, 1 existing skip; scripts/test_workflows.py 21 OK; git diff --check clean; with the policy, git status shows no phantom modifications and all 382 tracked files report matching index/worktree endings (34 binary).
+- remaining: Not yet run on a Windows runner. The feed signing-key hardening is committed separately (recorded in AC-20261010-REFINIX-CLEANUP-KEY-PROTECTION). Member-to-dev-to-main merges, full qualify.yml, an all-lane rebuild (0.1.0-beta.1, build 8, bs-0102), assembly, owner setup and CP-B publication remain. Push/PR result is reported after it is observed.
+
+<a id="ac-20261011-cpb-fingerprint"></a>
+## AC-20261011-CPB-FINGERPRINT — Canonicalise shared snapshot paths and isolate startup verification
+- date: 2026-10-11
+- observed: Unmodified assembly refused bs-0102 run 38087959332 solely at shared_snapshot_digest agreement. Recomputing the original source with Windows frontend path spelling reproduced the full embedded Windows digest 7b455fa48e2a927e7bcf495864d97232ef73de82130e9f17ec8ac524a184d7c7; POSIX reproduced 089204cb5b3dc567710cc6868a72e2837e647797e0c9c5621c452ac856480ed9. All manifests agreed on the committed root/feed. An authorised suite also exposed a startup test consulting the real workspace update journal; the sandbox refused its attempted helper write.
+- changed: desktop/packaging_plan.py hashes frontend relative paths with as_posix() before sorting. desktop/test_build.py exercises both PurePosixPath and PureWindowsPath against identical source bytes; it failed before the repair and passes afterward. desktop/test_review_fixes.py now supplies a temporary REFINIX_DATA_ROOT and development STATE_DB, asserting that both native entries lock the fixture database. Assembly and updater trust checks are unchanged.
+- verified: Build/native pre-packaging plus packaging suites ran 130 tests: 129 passed, one existing skip. Release assembly, workflow, site rendering, public verification and Beta feed suites ran 74 tests, all passed; the public verification test used authorised loopback fixtures. git diff --check passed. Local Python 3.12.13; native hosted qualification remains required. Existing temporary-lock ResourceWarnings remain.
+- owner evidence: Live GitHub reads confirm main 8fdd1c1f1dd598e1d9bed8920d9265828a4f1686 and no releases. Website account is read-only; Pages is legacy with HTTPS and refinix.runs-on.dev, only github-pages exists, and no reviewed feed workflow is installed. Source account can push but is not an admin.
+- remaining: User member-to-dev-to-main merges; new exact-main qualification and all-lane bs-0103 rebuild; strict assembly; website/source owner setup; manual offline targets signing; concrete CP-B publication approval and subsequent device walkthroughs. No signing, release publication or website deployment occurred. Push/PR result is reported after it is observed.
+
+<a id="ac-20261011-cpb-path-fixture"></a>
+## AC-20261011-CPB-PATH-FIXTURE — Correct the regression fixture for Python 3.13 path semantics
+- date: 2026-10-11
+- observed: Repair PRs #77 and #78 merged; main 3033e6116fecf704cfbd0d8b86f96f83ff123644 has the locally verified tree and passed Main CI. Native qualification 38136903632 then failed the new fingerprint test on macOS and Windows: Python 3.13 relative_to preserves a supplied PurePath's flavour, so the test mixed Windows/POSIX operands. Local Python 3.12 had accepted that mixture. Five real Windows job/installer-control tests passed. No Beta package run was started.
+- changed: desktop/test_build.py's frontend-path fixture now converts both source and relative_to anchor to the same selected PurePath flavour, while retaining native filesystem reads. The production as_posix() normalization and strict assembly remain unchanged.
+- verified: desktop.test_build ran 54 tests on each of Python 3.12.13 and Python 3.14.6: 53 passed, one existing skip per interpreter. The corrected simulation covers both Windows and POSIX path conventions. git diff --check passed; native hosted qualification remains required.
+- remaining: Integrate the test correction through dev to main, rerun full native qualification on the new exact main commit, then all-lane bs-0103 packaging and strict assembly. Owner setup, offline targets signing, publication approval and device walkthroughs remain separate.
+
+<a id="ac-20261013-cpb-live-dependencies"></a>
+## AC-20261013-CPB-LIVE-DEPENDENCIES — Complete the live verifier's pinned environment
+- date: 2026-10-13
+- observed: The published Beta release is immutable with its five verified assets. Website PR #2 merged as de32263b20680ceb59b4e5ae2e13fa4cbcecf3be and Pages deployed successfully. Advance feed run 38301304189 signed and deployed d06e7174c1081328e72724b970b223580f70c118; only 1.snapshot.json and timestamp.json were added. Its live job installed only requirements-runtime.lock, then failed all retries because the real HTTPS fetcher imports provisioning -> db -> contracts -> pydantic.
+- changed: The public verification site job and both feed templates' live jobs reuse Main CI's pinned setup-python action, Linux CPython 3.13 and the existing worker-image contract lock alongside the runtime lock. This matches the lock's pydantic-core wheel. Add a regression covering required contract/update dependency declarations, interpreter and hash enforcement across all three jobs. No application, package lock, publisher/client code, key or metadata changes.
+- verified: Regression failed on all three original job configurations and passes with the repair; scripts.test_workflows ran 22 tests, all passed. git diff --check passed. Independent real-client verification matched the signed commit's four metadata hashes and all three Beta offers, with no expiry/renewal alerts. Anonymous live downloads of all four packages matched release.json and SHA256SUMS; exact page/release bytes, OS warnings and download links passed.
+- remaining: Source repair integration and hosted public verification; website owner merge of the corresponding workflow repair and a forward-only hosted feed check. Device testing remains pending on Windows 11, macOS and Ubuntu desktop; macOS/Windows packages remain unsigned under the approved Beta policy. Initial failed-run evidence and public receipts are preserved in the scratchpad. No private key contents or passphrases were accessed.
+
+<a id="ac-20261013-cpb-windows-output"></a>
+## AC-20261013-CPB-WINDOWS-OUTPUT — Keep public verification output portable
+- date: 2026-10-13
+- observed: Public verification run 38303802842 at cb118845d5ff93e1f5c72819c2859148e27b6d1b passed the clean hosted site/feed job and macOS/Ubuntu published-package install/start checks. Windows failed before installation: printing the first OS warning raised UnicodeEncodeError for the arrow character under redirected cp1252 stdout.
+- changed: Set PYTHONUTF8=1 for the native public-verification matrix and guard that setting in the existing workflow regression. Application and package bytes are unchanged.
+- verified: All 22 workflow tests pass after the additional repair; native Windows public verification still requires a fresh run.
+- remaining: Integrate the additional workflow fix through dev to main, rerun public verification, and have the website owner merge the two-template dependency repair before its forward-only hosted feed check. Preserve the initial run/logs and pending physical-device acceptance.
+
+
+<a id="ac-20261024-whole-codebase-audit-01"></a>
+## AC-20261024-WHOLE-CODEBASE-AUDIT-01 — Record the first full-source review pass
+- date: 2026-10-24
+- prompt_id: UP-20261024-WHOLE-CODEBASE-AUDIT
+- changed: Created reviews/codebase-audit.md with the review contract, commit baseline, vertical/horizontal coverage ledger, 17 static findings with stable identifiers (4 P1, 13 P2), minimal correction recommendations, evidence boundaries and unpromoted continuation leads. Application implementation and protected documentation were not changed.
+- inspected: Selected end-to-end Chat/Code/Documents/update/worker/release paths, source invariants, recovery/concurrency/retention/authority boundaries and focused test/CI selection. Full coverage and uncovered ranges are in the record.
+- verification: Non-mutating source, AST, inventory and Git-state inspection only. No tests, application/runtime/model execution, package/device verification, Git/GitHub writes, new tasks/chats, delegation or automation.
+- remaining: Whole-codebase audit remains open, especially structured document grounding/publication, privileged/native update and rollback, build/release tooling, remaining browser/HTTP state, contracts and deployment trust. No five-hour duration or complete-codebase acceptance is claimed.
+
+
+<a id="ac-20261024-audit-rereview-02"></a>
+## AC-20261024-AUDIT-REREVIEW-02 — Correct and qualify the first audit
+- date: 2026-10-24
+- prompt_id: UP-20261024-AUDIT-REREVIEW
+- changed: Added Session 02 and current dispositions to reviews/codebase-audit.md, preserving Session 01 history. Withdrew R01 as a confirmed defect because the inspected contract does not establish expiry of an already-approved decision; retained 16 static findings (4 P1, 12 P2). Narrowed the worker-recovery recommendation and clarified sandbox-evidence, verifier, CI/native-qualification and packaged-Beta impact boundaries.
+- verification: Re-read all 17 source paths and counterchecked call-site admission, serialization, bounds, replay, UI state and indirect test selection at unchanged commit e6b9858d880c8200cce6e8a4ca2784190c662f44. Source inspection only; no tests, exploit payloads, runtime/model/native checks or Git/GitHub writes.
+- remaining: Runtime reproduction remains unverified. Whole-codebase audit remains open at the previously recorded coverage boundary; remaining-area review and implementation were not started.
+
+
+<a id="ac-20261024-audit-continue-03"></a>
+## AC-20261024-AUDIT-CONTINUE-03 — Record Documents/native recovery review and GitHub comparison
+- date: 2026-10-24
+- prompt_id: UP-20261024-AUDIT-CONTINUE-GITHUB
+- changed: Added Session 03 and the current checkpoint to reviews/codebase-audit.md. Recorded six new P2 findings R18–R23: failed primary-source promotion, undisclosed report clipping, PDF approval-summary failure, oldest-first document history, Debian blocked-state recovery trap, and code/configuration indentation loss in answer conversion. Cumulative retained findings: 22 (4 P1, 18 P2); R01 remains withdrawn/unresolved.
+- inspected: Structured document generation, grounding/repair, writers, artifact registration/export, complete Debian root update and Windows installer-containment source, remaining update helper/install-method/archive ranges and focused caller/test/packaging connections. Exact coverage and limitations are in the record.
+- github: Read PR #86, Full-codebase review (do not merge), its comments/reviews/checks and snapshot metadata. Its tree matches local HEAD and remote main exactly (5bf84e96e683d2bfe9cbf5fd6160587054a7ee46); no published review findings were returned during this pass. No external-agent completion or draft visibility is claimed.
+- verification: Static source/call-path counterchecks and Git-state inspection only. No tests, proof-of-concept execution, models, installers, native/remote-device checks, Git/GitHub writes, new tasks/chats, delegation or automation. Application source and protected docs unchanged.
+- remaining: The whole-codebase audit remains open, including remaining HTTP/pairing/storage/contracts, browser/UI, build/release/qualification tooling, locks/licenses and deployment policy. Reconcile later published PR #86 findings before duplicating them; all runtime/device reproduction remains unverified.
+
+
+<a id="ac-20261024-audit-context-pr-04"></a>
+## AC-20261024-AUDIT-CONTEXT-PR-04 — Re-review and publish both findings batches as blocked context
+- date: 2026-10-24
+- prompt_id: UP-20261024-AUDIT-CONTEXT-PR
+- changed: Added the independent-review entry point, Session 04 per-finding counterchecks and publication receipt to reviews/codebase-audit.md. All 22 retained static findings remain at their previous priorities (4 P1, 18 P2); R01 remains withdrawn/unresolved. No application fixes or protected-document changes.
+- published: Created and attached https://github.com/prachi-satbhai0741/Refinix/pull/88, titled Review only: both audit batches for independent approval — DO NOT MERGE. Head codex/review-findings-2026-10-24 at 28d756301c9b62ee5366b09c51c0512ac62bae0b; base codex/review-findings-base-2026-10-24 at 739c9c0f247a5cced5fe76fe50f832bbb551efb7. Both derive from audited e6b9858; the intentional add/add conflict affects only the review document.
+- verified: GitHub reports draft=true, mergeable=false, mergeable_state=dirty and auto_merge=null. PR file list and source-to-head comparison both contain only reviews/codebase-audit.md. Local HEAD/branch/index and existing dirty records were preserved; dev/main and repository-wide settings were not changed. No findings were yet published on PR #86 when checked.
+- method: Connector Git-data write returned integration 403; used the existing authenticated GitHub CLI under this message's explicit publication permission. No credential values accessed/printed, no review-request message and no new chat/task/delegation.
+- remaining: Independent reviewer accept/reject/needs-evidence verdicts and later implementation scope. No tests, adversarial payloads, model/runtime calls, installers, native/device journeys, merge or deployment were performed. Full-codebase coverage and runtime reproduction remain open.
+
+
+<a id="ac-20261024-audit-pr-continue-05"></a>
+## AC-20261024-AUDIT-PR-CONTINUE-05 — Publish revocation and release-evidence findings
+- date: 2026-10-24; publication verification/description completed on resumption 2026-10-26
+- prompt_id: UP-20261024-AUDIT-PR-CONTINUE
+- changed: Added Session 05 coverage/counterchecks and five P2 findings R24–R28 to reviews/codebase-audit.md: cross-process pairing lost updates, silently lost worker revocation fence, canonical output after local revocation, unbound Mac qualification merging and stale compatibility metadata on release withdrawal. Retained total at that checkpoint: 27 (4 P1, 23 P2); R01 withdrawn/unresolved.
+- published: Report head 1a844526ef5cf736fd78c20b47f542440b09af88 and full findings at https://github.com/prachi-satbhai0741/Refinix/pull/88#issuecomment-6385618078. Updated PR title/summary on resumption to reflect cumulative scope and Session 05 count/links.
+- verified: Fresh GitHub reads show draft=true, mergeable=false, mergeable_state=dirty, auto_merge=null and unchanged isolated base 739c9c0f247a5cced5fe76fe50f832bbb551efb7. PR and source-to-head comparisons contain only reviews/codebase-audit.md. Local branch/HEAD/index and application source preserved. PR #86 returned no published findings during inspected checks.
+- limits: Static source and record/metadata verification only. No tests, fault/race reproduction, live workers, models, downloads, native tools/installers, device journeys, source fixes, protected-doc changes, merge, new chat/task or delegation. Whole-codebase coverage and independent verdicts remain open.
+
+
+<a id="ac-20261026-audit-resume-06"></a>
+## AC-20261026-AUDIT-RESUME-06 — Review build/package admission and retained reuse
+- date: 2026-10-26
+- prompt_id: UP-20261026-AUDIT-RESUME
+- changed: Completed Session 05's publication receipt and added Session 06 to reviews/codebase-audit.md, including two P2 findings R29–R30: untracked frontend content can enter a public package outside its designated commit; main's increasing-number guard rejects identical recorded builds before retained-byte reuse. Cumulative retained total: 29 (4 P1, 25 P2); R01 remains withdrawn/unresolved.
+- inspected: Complete desktop/build.py, desktop/packaging_plan.py and desktop/refinix.spec; focused py2app providers, build/reuse/checkout/packaging tests, release authority and package workflow. Static source only; no application imports, build/plan/test commands, native tools, private payloads or downloads.
+- published: Updated existing PR #88's report and summary, and posted R29–R30 directly at https://github.com/prachi-satbhai0741/Refinix/pull/88#issuecomment-6403143294. Report head c9342439ca98eb4c89626b3262665ebc72a4003a; report blob 80a0a56c9a4d88bb2b96c597b2f267c829259041 matches the local file's Git blob hash exactly. No local Git writes performed.
+- verified: Git whitespace/state reads passed. GitHub returned draft=true, mergeable=false, mergeable_state=dirty, auto_merge=null; base remains 739c9c0f247a5cced5fe76fe50f832bbb551efb7. PR file list and audited-source-to-head comparison each contain only reviews/codebase-audit.md. Local aditya/HEAD e6b9858d880c8200cce6e8a4ca2784190c662f44 and index preserved; application source, protected docs, dev/main and repository settings unchanged.
+- remaining: Independent verdicts, runtime reproduction and full-codebase coverage. Native qualification/key-management helpers, dependency provenance, model/contracts/profile selection, deployment policy and remaining browser/storage areas remain eligible for continuation. No implementation, model/device/host action, merge, new task/chat or delegation.
+
+
+<a id="ac-20261027-audit-continue-07"></a>
+## AC-20261027-AUDIT-CONTINUE-07 — Review conversation state and Browse model lifecycle
+- date: 2026-10-27
+- prompt_id: UP-20261027-AUDIT-CONTINUE-DEEP
+- changed: Added Session 07 coverage and five P2 findings R31–R35 to reviews/codebase-audit.md: failed Chat switches retain the old transcript under a new send target; failed attachment-list reads hide pending files; send acceptance clears later uploads; uncatalogued Browse operations lack visible progress/cancel/failure rows; repeated resolution duplicates the same pinned model's files. Cumulative retained total: 34 (4 P1, 30 P2); R01 remains withdrawn/unresolved.
+- inspected: Complete native Debian/sandbox/execution qualifiers, Python/engine fetch helpers, qualification artifact schema, local admission/router/readiness/capacity/managed-engine facade, Hub resolver and provisioner; focused key-management, profile, model metadata, coordinator, browser and test-source paths. Exact read coverage and counterchecks are in the cumulative record.
+- github_reads: PR #88 remains draft=true, mergeable=false, mergeable_state=dirty at head c9342439ca98eb4c89626b3262665ebc72a4003a and unchanged isolated base. PR #86 returned no published comments. No verdict or completed independent review is inferred.
+- publication: Local records only. R31–R35 have not been uploaded to PR #88 because the current message does not explicitly authorise Git/GitHub writes under AGENTS.md section 4.
+- verified: Tracked-record git diff --check passed; the new report had no whitespace diagnostics. Read-only record inspection counted 34 retained findings (4 P1, 30 P2), all R01–R35 IDs present once, and no trailing whitespace or missing final newline in the three records. Git state reads preserve aditya/HEAD e6b9858d880c8200cce6e8a4ca2784190c662f44, the index and application source.
+- limits: Static source conclusions without test/application/native/model execution, fault/timing reproduction or downloads. No application fix, protected-doc edit, commit/push/PR write, merge, host/device change, external message, new chat/task or delegation. Whole-codebase coverage and independent validation remain open.
+
+
+<a id="ac-20261028-audit-continue-08"></a>
+## AC-20261028-AUDIT-CONTINUE-08 — Review runtime lifecycle and deferred validation composition
+- date: 2026-10-28
+- prompt_id: UP-20261028-AUDIT-CONTINUE
+- changed: Added Session 08 coverage, counterchecks and four P2 findings R36–R39 to reviews/codebase-audit.md: validation admission rejects server-generated selectors/labels; the namespace-wide DNS grant applies to validation Pods; a cached projected ServiceAccount token is never refreshed; engine record-write failure bypasses post-spawn cleanup. Cumulative retained total: 38 (4 P1, 34 P2); R01 withdrawn/unresolved.
+- inspected: Complete coordinator runtime.py, runtime_llamacpp.py and engine.py; worker jobspec.py, kube.py, validate.py and packages.py; all six numbered K3s workload/policy manifests. Focused executor, facade, desktop lifecycle and test-source reads. Verified Kubernetes admission ordering against official v1.36.4 source and network-policy/token semantics against official documentation.
+- exposure: R36–R38 concern deferred Kubernetes workers; R37 is latent behind R36's admission denial in the supplied complete configuration. R39 concerns a standalone managed-engine filesystem fault. No current outage, exfiltration, host escape or runtime reproduction is asserted.
+- publication: Local records only. No GitHub reads/writes in this session; PR #88's previous receipt is historical. R31–R39 have not been uploaded by these continuations.
+- verified: Read-only record inspection counted R01–R39 once each, 38 retained findings (4 P1, 34 P2), final newlines and no trailing whitespace in the three records. The new report produced no Git whitespace diagnostics; its no-index exit 1 indicates the added file differs. Git state reads preserve the index, aditya/HEAD e6b9858d880c8200cce6e8a4ca2784190c662f44 and application source; only review records are dirty.
+- limits: No application/source fix, protected-doc change, test/suite/import execution, subprocess/model/native call, payload, build, download, installer, API-server dry run, cluster/device/network/host action, Git write, external message, new task/chat or delegation. Full-codebase review and independent validation remain open.
+
+
+<a id="ac-20261029-audit-reconcile-09"></a>
+## AC-20261029-AUDIT-RECONCILE-09 — Reconcile all prior audit sessions with PR history
+- date: 2026-10-29
+- prompt_id: UP-20261029-AUDIT-RECONCILE
+- changed: Added Session 09's eight-session reconciliation and live PR inventory to reviews/codebase-audit.md; refreshed its checkpoint. No finding added or newly source-validated. R01 remains withdrawn; retained total stays 38 (4 P1, 34 P2).
+- github_observed: Enumerated all 88 repository PR entries and checked targeted PR metadata, discussions, changed files and commit objects. This cumulative audit created one PR, #88, subsequently updated through three commits/two findings comments. #86 is another account's source snapshot. #88 remains open/draft/unmerged with mergeable=false, mergeable_state=dirty, auto_merge=null and exactly one changed report file. #86 remains open/draft/unmerged; its source tree freshly matches local HEAD.
+- record_fidelity: All R01–R39 IDs occur once; cumulative counts reconcile. Published #88 report at c9342439ca98eb4c89626b3262665ebc72a4003a has 29 retained findings, with R01–R30 sections exactly matching the local report. R31–R39 are nine unpublished local findings. Returned discussions contain no independent verdicts; #88 has only the two recorded findings comments, #86 none.
+- next: Recommend publishing R31–R39 into the same existing draft/conflicted #88 after explicit Git/GitHub-write authorisation. No additional review PR is needed. Finding validity, full-codebase coverage, reproductions and repairs remain distinct from this record reconciliation.
+- verified: Tracked-record Git whitespace check passed; the untracked report had no whitespace diagnostics. Read-only checks confirmed Sessions 01–09, R01–R39, retained priority counts, unique current ledger entries, final newlines and no trailing whitespace. Git state preserved the index, aditya/HEAD e6b9858d880c8200cce6e8a4ca2784190c662f44 and application source. Attached existing #88 to this chat without changing GitHub.
+- limits: Local review records only; no application fix, protected-doc edit, test/runtime/native/model execution, download, host/device change, Git/GitHub write, external message, new PR/task/chat or delegation. Shared-account authorship is not attributed wholesale to this agent.
+
+
+<a id="ac-20261030-audit-continue-10"></a>
+## AC-20261030-AUDIT-CONTINUE-10 — Review dependency inputs, persistence and Code UI
+- date: 2026-10-30
+- prompt_id: UP-20261030-AUDIT-CONTINUE
+- changed: Added Session 10 coverage, counterchecks and three P2 findings R40–R42 to reviews/codebase-audit.md: broad Docker context exceptions admit unlisted worker/contract files; a delayed post-write refresh can overwrite another project's same-path viewer; Explorer redraw removes keyboard focus. Retained total: 41 (4 P1, 37 P2); R01 remains withdrawn/unresolved.
+- inspected: Desktop/shared/worker dependency declarations and locks, complete pin-drift test source, worker Dockerfile/context/provenance, remaining recorded SQLite helpers, artifact export/finalization and Code viewer/tree/caller/test source. Verified Docker exception/parent matching against official documentation and the recorded BuildKit version's matcher dependency, and focus behavior against W3C guidance. Exact read ranges and limitations are in the report.
+- counterchecks: Rejected candidate unchecked artifact export, single-browser unordered draft saves and final-message/deletion ordering claims because the inspected controls already cover them. No fresh dependency licence, artifact hash, vulnerability or native-accessibility acceptance was established.
+- github_reads: #88 is unchanged at c9342439ca98eb4c89626b3262665ebc72a4003a, draft/unmerged/non-mergeable, one changed file; its discussion contains only the two prior findings comments. #86 discussion returned empty. No independent verdict or published duplicate of the new findings was returned.
+- publication: Local records only; R31–R42 remain unpublished by these continuations. No new PR or Git/GitHub write was performed. Source, protected docs and existing dirty records were preserved.
+- verified: Tracked-record Git whitespace check passed; the untracked report had no whitespace diagnostics. Read-only record checks confirmed Sessions 01–10 and R01–R42 once each, 41 retained findings (4 P1, 37 P2), unique current ledger entries, final newlines and no trailing whitespace. Git state preserved the index, aditya/HEAD e6b9858d880c8200cce6e8a4ca2784190c662f44 and application source; only review records are dirty.
+- limits: Static review without test/application/import/runtime/native/browser/DOM/Docker execution, generated fixture/payload, download, installer, device/host changes, external message, new task/chat or delegation. Full-codebase coverage and independent/runtime validation remain open.
+
+
+<a id="ac-20261031-audit-continue-11"></a>
+## AC-20261031-AUDIT-CONTINUE-11 — Review model metadata and Settings/update state
+- date: 2026-10-31
+- prompt_id: UP-20261031-AUDIT-CONTINUE
+- changed: Added Session 11 coverage, counterchecks and three P2 findings R43–R45 to reviews/codebase-audit.md: an older verified download hides the newer offer's download action; Settings ignores Ubuntu's retained recovery-package field; periodic status refresh closes open model Details panels. Retained total: 44 (4 P1, 40 P2); R01 remains withdrawn/unresolved.
+- inspected: Complete coordinator model metadata, execution-profile helpers and Settings HTML; selected inventory/identity/preferences, model Details, update UI, backend admission/preparation, Debian recovery journal and existing test-source paths. Exact read coverage and limits are in the cumulative report.
+- counterchecks: Current self-test labels bind model bytes and settings fingerprints; remote measured profiles and bounded local candidates use separate helpers; origin-qualified model operations preserve runtime ownership. Rejected the candidate that the transient UI busy flag always prevents download cancellation. No general model-metadata or updater-security acceptance is claimed.
+- github_reads: #88 remains open/draft/unmerged/non-mergeable at head c9342439ca98eb4c89626b3262665ebc72a4003a and unchanged isolated base, three commits/one changed file. Its discussion contains only the two earlier findings comments; #86 discussion returned empty. No published independent verdict was returned.
+- publication: Local records only; fifteen findings R31–R45 remain beyond #88's unchanged 29-finding Session 06 report. No new PR or Git/GitHub write was performed. Application source, protected docs and pre-existing dirty records were preserved.
+- verified: Tracked-record Git whitespace check passed; the untracked report had no whitespace diagnostics. Read-only record checks confirmed Sessions 01–11 and R01–R45 once each, 44 retained findings (4 P1, 40 P2), unique current entries, final newlines and no trailing whitespace. Git reads preserve the index, aditya/HEAD e6b9858d880c8200cce6e8a4ca2784190c662f44 and source tree; only review records are dirty.
+- limits: Static review without tests, application/import/model/native/browser/DOM/Docker execution, generated fixture/payload, download, installer, device/host changes, external message, new task/chat or delegation. Whole-codebase coverage, independent validation and runtime/device/release acceptance remain open.
+
+
+<a id="ac-20261031-audit-continue-12"></a>
+## AC-20261031-AUDIT-CONTINUE-12 — Review coordinator lifecycle and Settings callers
+- date: 2026-10-31
+- prompt_id: UP-20261031-AUDIT-CONTINUE-12
+- changed: Added Session 12 coverage, counterchecks and two P2 findings R46–R47 to reviews/codebase-audit.md: managed-model removal does not exclude new stream admission through deletion; setup download controls keep using stale startup free-disk data. Retained total: 46 (4 P1, 42 P2); R01 remains withdrawn/unresolved.
+- inspected: Coordinator model/profile selection, self-test generation, capability/runtime/setup/readiness/status reporting, selected HTTP/SSE handlers, provisioning removal/space planning, local-engine leases/unload, process stop, Settings setup/categories/Advanced and panel CSS. Exact ranges and source-only limitations are in the cumulative report.
+- related_scope: Category Show more expansion also resets during polling; recorded as another instance of R45 without adding a duplicate ID. Existing active-stream refusal and model-byte checks are retained protections. Rejected a concurrent-submit candidate because the coordinator method is serialized, and a generic hidden-panel claim because CSS sets visibility hidden.
+- publication: Local records only; seventeen findings R31–R47 extend beyond #88's Session 06 report last observed in Session 11. No GitHub read refresh or write this session, and no new PR, commit, branch, comment, task or chat. No current remote verdict/state is inferred.
+- verified: Tracked-record Git whitespace check passed; the untracked report had no whitespace diagnostics. Read-only record checks confirmed Sessions 01–12 and R01–R47 once each, 46 retained findings (4 P1, 42 P2), unique current entries, final newlines and no trailing whitespace. Git status/diff/index/identity reads preserve aditya/HEAD e6b9858d880c8200cce6e8a4ca2784190c662f44 and source tree, with no staged changes; only review records are dirty.
+- limits: Static review without application fixes, protected-doc edits, tests, application/import/model/runtime/native/browser/DOM/Docker execution, synthetic concurrency/payload fixture, download, installer, host/device changes, external message or delegation. Full-codebase coverage, independent validation and runtime/device/package/release acceptance remain open.
+
+
+<a id="ac-20261031-audit-continue-13"></a>
+## AC-20261031-AUDIT-CONTINUE-13 — Review Windows containment, contracts and context preview
+- date: 2026-10-31
+- prompt_id: UP-20261031-AUDIT-CONTINUE-13
+- changed: Added Session 13 coverage, counterchecks and two findings to reviews/codebase-audit.md. R48 P1: zero-access directory handles do not provide the Windows rename exclusion assumed by path containment. R49 P2: Chat context preview uses legacy limits instead of the selected model/profile. Retained total: 48 (5 P1, 43 P2); R01 remains withdrawn/unresolved.
+- inspected: Complete winfs.py, shared v1 contract and contract-test source; previously listed Code-service gaps; selected repository/view/write/root checks, coordinator routing/context selection, dispatch consumer, context UI and existing fake/native tests. Exact read ranges and evidence limits are in the cumulative report.
+- external_evidence: Microsoft's MS-FSA sharing algorithm excludes existing metadata-only opens from the stated data/delete sharing checks; driver documentation separately describes forcing non-data share checks. R48 is a source/semantic deduction conditional on concurrent directory mutation, not a native Windows reproduction or observed leak/overwrite.
+- counterchecks: Existing reparse-point refusal and root identity do not cover an intermediate directory changed after its check. Retained contract/profile/event-authority guards and coordinator-side remote Code parsing/metric checks; did not promote the unused citation helper's missing page bounds into a standalone runtime finding.
+- github_reads: #88 is unchanged at c9342439ca98eb4c89626b3262665ebc72a4003a, open/draft/unmerged/non-mergeable, three commits/one changed file. Its discussion contains only the two earlier findings comments; #86 returned empty. No published independent verdict or duplicate of R48–R49 was returned.
+- publication: Local records only; nineteen findings R31–R49 extend beyond the 29-finding Session 06 report on #88. No Git/GitHub write, PR, branch, commit, comment, external message, task/chat or delegation.
+- verified: Tracked-record Git whitespace check passed; the untracked report had no whitespace diagnostics. Read-only record checks confirmed Sessions 01–13 and R01–R49 once each, 48 retained findings (5 P1, 43 P2), unique current entries, final newlines and no trailing whitespace. Git status/diff/index/identity reads preserve aditya/HEAD e6b9858d880c8200cce6e8a4ca2784190c662f44 and source tree, with no staged changes; only review records are dirty.
+- limits: Static review without source fixes, protected-doc edits, tests/application imports, model/runtime/native/browser/DOM execution, junction/concurrency/payload fixtures, build/download/installer or host/device changes. Whole-codebase coverage, independent validation and runtime/device/package/release acceptance remain open.
+
+<a id="ac-20261031-audit-continue-14"></a>
+## AC-20261031-AUDIT-CONTINUE-14 — Expand worker transport and persistence review
+- date: 2026-10-31
+- prompt_id: UP-20261031-AUDIT-CONTINUE-14
+- changed: Added Session 14 coverage, counterchecks and six P2 findings R50–R55 to reviews/codebase-audit.md: approximate Redis trim versus fixed reads; missing remote Code cancel request; quiet-stream cancellation delay/misclassification; SSE allocation before line validation; missing aggregate RESP reply budget; lease expiry during silent runtime output. Retained total: 54 (5 P1, 49 P2); R01 remains withdrawn/unresolved.
+- inspected: Completed or repeated full reads of ten worker/coordinator implementation modules (3,408 lines), plus selected API, Code, deployment, ownership, recovery, Windows durability and fake/lease/stream tests. Exact ranges and limits are in the report. All six new findings concern deferred mesh paths disabled in packaged Beta.
+- external_evidence: Redis documents approximate XADD trimming beyond the requested threshold; CPython HTTPResponse source and io documentation distinguish unbounded default line iteration from an explicitly bounded read. These support static deductions; no oversized stream, RESP payload, model load or lease-expiry experiment ran.
+- counterchecks: Retained pinned identity-before-credential order, owner-checked leases, receipt ambiguity/no-local-replay behavior and workspace lock/recovery validation. Separated new record-visibility and timing defects from existing expiry/replay findings; did not infer native crash durability from the Windows flush fake.
+- github_reads: #88 remains c9342439ca98eb4c89626b3262665ebc72a4003a, open/draft/unmerged/non-mergeable, three commits/one file. Its two returned comments are earlier findings posts; #86 returned empty. No independent verdict was returned.
+- publication: Local records only; twenty-five findings R31–R55 extend beyond #88's published 29-finding Session 06 report. No Git/GitHub write, extra PR, commit, branch, comment, external message, task/chat or delegation.
+- verified: Tracked-record Git whitespace check passed; the untracked report had no whitespace diagnostics. Read-only record checks confirmed Sessions 01–14 and R01–R55 once each, 54 retained findings (5 P1, 49 P2), unique new ledger entries, final newlines and no trailing whitespace. Git status/diff/index/identity reads preserve aditya, HEAD e6b9858d880c8200cce6e8a4ca2784190c662f44 and source tree 5bf84e96e683d2bfe9cbf5fd6160587054a7ee46, with no staged changes; only review records are dirty.
+- limits: Static review and record verification only; no source fix, protected-doc edit, test/application import, model/runtime/native/browser/DOM execution, Redis/Kubernetes interaction, synthetic fixture, build/download/installer or device/host change. Whole-codebase coverage and independent/runtime/device/package/release acceptance remain open.
+
+<a id="ac-20261031-audit-rereview-15"></a>
+## AC-20261031-AUDIT-REREVIEW-15 — Re-review all thirteen findings from today
+- date: 2026-10-31
+- prompt_id: UP-20261031-AUDIT-REREVIEW-15
+- changed: Added Session 15's individual dispositions for R43–R55 and R45's category extension; retained all thirteen (1 P1, 12 P2), with no new finding, withdrawal, merge or priority change. Cumulative total remains 54 (5 P1, 49 P2); R01 remains withdrawn/unresolved.
+- corrected: R47 now includes the developer/Ollama dynamic startup hardware-refresh call as well as managed configuration, without claiming facts can never refresh in-process. Ordinary Settings refresh/removal still uses cached free space. R54 cites the explicit complete-reply contract; R55 distinguishes manual test heartbeats and comments from a production renewal loop.
+- inspected: Re-read each finding's source path, affected caller and strongest countercheck, selected update/Settings/removal/context/Windows/worker assertions and fakes, and overlap with earlier IDs. Refreshed Microsoft sharing semantics, Redis approximate-trimming documentation and CPython HTTP line reading. Exact paths and dispositions are in the report; older R02–R42 and all earlier coverage reads were not freshly revalidated.
+- publication: Existing local report and ledgers only. No GitHub query this pass; Session 14 remains the last remote observation. No Git/GitHub write, PR, commit, branch, comment, external message, task/chat or delegation.
+- verified: Tracked-record Git whitespace check passed; the untracked report had no whitespace diagnostics. Read-only checks confirmed thirteen unique re-review rows R43–R55 (1 P1, 12 P2), Sessions 01–15 and R01–R55 once each, 54 retained findings (5 P1, 49 P2), unique new ledger entries and clean whitespace/newlines. Git reads preserve aditya, HEAD e6b9858d880c8200cce6e8a4ca2784190c662f44 and tree 5bf84e96e683d2bfe9cbf5fd6160587054a7ee46, with no staged changes; only existing review records are dirty.
+- limits: Same-agent static re-review, not an independent verdict, executed reproduction or runtime/native/device/package/release acceptance. No source/protected-doc edits, application imports, tests, synthetic fixtures, runtime/native/browser/DOM/model/Redis/Kubernetes execution, build/download/installer or host/device change.
+
+<a id="ac-20261104-audit-continue-16"></a>
+## AC-20261104-AUDIT-CONTINUE-16 — Delegated review, focused offline checks and PR continuation
+- date: 2026-11-04
+- started: 2026-11-03
+- prompt_id: UP-20261104-AUDIT-CONTINUE-16
+- changed: Added Session 16, allocation/coverage, executed-check boundaries, counterchecks and eight P2 findings R56–R63 to reviews/codebase-audit.md. Cumulative retained total: 62 (5 P1, 57 P2); R01 remains withdrawn/unresolved. No application fixes or protected-doc changes.
+- findings: Concurrent PDFium calls; HTTP trimming changes selected Code filenames; limited Documents manual-selection mismatch; obsolete conversation-search/list state; unscrollable oversized model popover; aggregate fresh worker-package admission missing; model-free validation gated by inference health; newly started Ollama inherits wildcard binding. Six standalone, two deferred mesh. Parent validated retained paths; an additional reviewer independently challenged PDF serialization and severity was calibrated P2 with native manifestation unverified.
+- inspected: Three subagents covered remaining frontend rules/markup/app ranges, coordinator helpers/PDF/OCR/HTTP and worker/API/host boundaries. Parent deepened runtime/evidence/release tooling, workflow and provenance reads and checked all new candidate paths. Exact full/partial ranges, interrupted desktop coverage inventory and remaining evidence gaps are in the report; no false exhaustive-coverage claim.
+- parent_checks: 28 offline parser/pin/fake-APT cases passed on 3 November; five in-memory characterization cases passed on 4 November, observing Code twin/missing-twin behavior, Auto/manual limited Documents mismatch, two fake PDF opens, inherited child bind setting and no restart of an existing healthy service. No native PDF/model/listener execution.
+- delegated_checks: Reported frontend248, coordinator79+27, packages39, fake-firewall44 and prepared-interpreter lifecycle/gate9 passing cases. Worker API import failed because FastAPI is absent; initial default-Python lifecycle imports lacked Pydantic, then the prepared-interpreter retry passed. Duplicate gate cases are not extra unique tests. No dependencies installed; detailed commands/exclusions in report.
+- upstream: On 3 November all five b11390 engine lane URL/size/hash pins, commit and publication time matched release metadata; tagged licence was MIT. Read pypdfium2's non-thread-safety requirement, installed5.13.0 metadata/CDLL binding and Python GIL semantics; read Ollama's environment host parser. No archive download, native qualification, full vulnerability or transitive-licence clearance.
+- github: Updated #88 title/description and published three exact-verified continuation comments: 6616321462 (R31–R42), 6616327969 (R43–R55), 6616329287 (Session16/R56–R63/coverage/checks). Connector write403 was resolved using existing CLI authentication after approved network access. PR remains open/draft/unmerged/non-mergeable, head c9342439ca98eb4c89626b3262665ebc72a4003a, base739c9c0f247a5cced5fe76fe50f832bbb551efb7, three commits/one report file. Diff is the older Session06 snapshot; current continuation is in discussion. No new PR, source commit/push or merge.
+- verified: Tracked-record whitespace check passed; the untracked report had no whitespace diagnostics. Read-only checks confirmed Sessions01–16 and R01–R63 once each,62 retained(5P1,57P2), unique current ledger entries/anchors and clean whitespace/newlines. Git status/index/identity reads show only the report and previously dirty ledgers, no staged changes, unchanged aditya/HEAD e6b9858d880c8200cce6e8a4ca2784190c662f44/source tree5bf84e96e683d2bfe9cbf5fd6160587054a7ee46. All three remote continuation bodies and PR description/title matched prepared content on readback.
+- limits: Remaining source-coverage reconciliation and dependency/model evidence are open. No real browser/WebView, native PDFium/Quartz race, live model/runtime service, Redis/Kubernetes operation, package/device journey, deployment or host change. Existing dirty records/source/index/branch identity are preserved.
+
+<a id="ac-20261104-audit-continue-17"></a>
+## AC-20261104-AUDIT-CONTINUE-17 — Desktop inventory, three findings and dependency metadata
+- date: 2026-11-04
+- prompt_id: UP-20261104-AUDIT-CONTINUE-17
+- changed: Added Session 17 and R64–R66, all P2; cumulative retained total65 (5P1,60P2), R01 withdrawn/unresolved. Updated the current reviewer synopsis to distinguish earlier source-only sessions from executed Session16–17 checks. Historical records retained; no application fix/protected-doc change.
+- findings: Native and browser/drop selection silently omit files beyond ten; the release-flow guard admits fork branches named dev; benchmark startup timeout attempts an unbounded live-child stderr read before cleanup. Parent checked all three and ran fake/helper characterizations; another reviewer independently challenged intake bounds and overlap with R15/R33.
+- inspected: Parent completed six desktop modules,2276 lines including rereads, closing Session16's interrupted whole-file inventory. Delegated operator pass completed six scripts,1007 lines plus hook/workflow/caller connections. Exact source ranges and exclusions are in Session17; full-codebase clearance is not claimed.
+- parent_checks: Prepared-interpreter desktop review/data-root/gate family18 passed; in-memory native-intake cases3 passed; two fake benchmark cases and one exact Bash-guard case with three source/branch combinations passed. No actual native dialog, browser, process/listener or benchmark was started by the characterization cases.
+- delegated_checks: Operator export/launcher family13 passed; standard-library dependency-pin family4 passed. Separate fake operator characterizations corroborated the ordering/branch behavior without real Git/GitHub or host operations. Counts are reported by execution family rather than claiming unique coverage across sessions.
+- upstream: Fresh public PyPI JSON matched18 pinned package versions/29 distinct artifact hashes, none yanked. All13 worker package-provenance records and3250094 summed wheel bytes matched;15 active worker edges and scoped coordinator core8 edges were consistent. Package-level licence metadata agreed. No wheel fetched/installed/executed, ABI/CVE/bundled-licence or release clearance. An initial metadata DNS failure was resolved through approved narrow read-only access; an incorrect helper comparison was discarded and corrected before conclusions.
+- github: Read-only #88 metadata remains open/draft/unmerged/mergeable=false, head c9342439ca98eb4c89626b3262665ebc72a4003a, base739c9c0f247a5cced5fe76fe50f832bbb551efb7, three commits/one report file. Description/discussion remain through Session16/62 findings; Session17 continuation and metadata payload are prepared under /private/tmp for review, not published. Current-message GitHub-write permission remains the publication checkpoint.
+- limits: Source-only browser parity and GitHub-event semantics; fake-child timeout characterization intercepted the blocking read. No real model/runtime/native/device/worker/deployment/host change. Remaining utility/test/reference coverage and GUI/build/model/dependency evidence are open. Final record/Git consistency results are appended after their execution.
+- verified: Tracked-record git diff --check passed; read-only record checks confirmed Sessions01–17 and R01–R66 once,65 retained(5P1,60P2), unique current ledger headings/anchors and clean whitespace/newlines. Parser accounts for historical level-four/bracketed headings. Git reads show only report/two existing dirty ledgers, no staged changes, unchanged aditya/HEAD e6b9858d880c8200cce6e8a4ca2784190c662f44/tree5bf84e96e683d2bfe9cbf5fd6160587054a7ee46.
+- prepared: /private/tmp/refinix-review-session17-b7x1b5 contains continuation.md/comment.json and pr-description.md/pr-update.json. Exact JSON/Markdown comparisons passed; proposed comment14984 characters,description5005. Metadata payload has title/body only. No GitHub write attempted; publication remains a current-message permission checkpoint.
+
+<a id="ac-20261105-audit-publish-17"></a>
+## AC-20261105-AUDIT-PUBLISH-17 — Published approved Session 17 continuation
+- date: 2026-11-05
+- prompt_id: UP-20261105-AUDIT-PUBLISH-17
+- changed: Published approved Session17 continuation as #88 comment6638860448 and replaced the PR description with its approved payload, reporting65 retained findings(5P1,60P2). Updated current audit publication status and appended the publication observation; historical preparation checkpoint retained. No finding/source fix or protected-doc change.
+- github: Existing CLI account verified as PR author; published via existing authenticated CLI because connector writes previously lacked access. Comment14984 characters,description5005. Fresh connector readback matched comment/body/title exactly against approved local payloads; six discussion entries now include exactly one Session17 comment. PR remains open/draft/unmerged/mergeable=false, head c9342439ca98eb4c89626b3262665ebc72a4003a, base739c9c0f247a5cced5fe76fe50f832bbb551efb7, three commits/one report file unchanged.
+- verified: Prepublication JSON/Markdown equality and exact approved fields passed; fresh Git reads retained aditya, HEAD e6b9858d880c8200cce6e8a4ca2784190c662f44 and tree5bf84e96e683d2bfe9cbf5fd6160587054a7ee46, with only existing report/two dirty ledgers. Final record checks are recorded after execution.
+- limits: File diff remains Session06; current findings are in continuation discussion. Publication supplies no implementation, independent acceptance or native/device/release evidence. No test suite, model/runtime/native/device/worker/host operation, source commit/push, merge or new PR.
+- record_checks: git diff --check and read-only consistency checks passed: Sessions01–17, R01–R66 once,65 retained(5P1,60P2), unique publication ledger entries/anchors, clean whitespace/newlines. Exact dirty-path/index/branch/HEAD/tree checks confirmed only existing report/two ledgers dirty, no staged changes and unchanged source identity.
+
+<a id="ac-20261105-audit-continue-18"></a>
+## AC-20261105-AUDIT-CONTINUE-18 — Measured source gaps and two validated review findings
+- date: 2026-11-05
+- prompt_id: UP-20261105-AUDIT-CONTINUE-18
+- changed: Added Session18, three delegated coverage chunks, parent source/test/comment reconciliation and R67/R68, bothP2. Total67 retained(5P1,62P2), R01 withdrawn/unresolved. R67 resolves the initial unpromoted remote-input freshness lead. No application fix/protected-doc change; prior findings/dispositions preserved.
+- findings: Deferred remote Apply accepts a prior pass after an unedited selected file changes/disappears; public verifier passes a valid nonempty release page after its minimum-OS label disappears. Parent inspected production/countercase paths and independently reran five freshness and three public-minimum characterizations; exact approval/edited-target/local and builder/exact-site protections remained demonstrated in their fake/helper scope.
+- inspected: Desktop packaging source/test chunk1159 lines; workflow/probe/lock/test chunk1456; three complete Code authority/sandbox test modules2454 plus connected source; parent complete frontend test modules1874, small coordinator/config/root/fixture gaps and all830 previously omitted CSS comment lines. Totals include rereads and are not added as unique new lines. Exact full/partial ranges are in report.
+- parent_checks: Frontend Code/composer115passed; contract example/export1passed; remote freshness5passed; public minimum3passed. Fake VM/DOM/transport/sandbox/hardware only, temporary data, no application/native runtime. Characterizations affirm current defect/countercases, not repair.
+- delegated_checks: Guarded Code-access/remote/sandbox143passed; workflow/probe19passed. Desktop packaging/updater selection50executed:49passed,1environment failure because packaging is absent; one actual prerequisite-probe test excluded. No install/stub to force success. Two real launcher child-process cases excluded from the Code/sandbox family. Delegated characterizations repeat the same eight unique cases later rerun by parent.
+- coverage: Same fixed denominator118208 lines/301 files. Overall77211 reviewed(65.32%),40997remaining/unrecorded(34.68%); active67691/67691physical lines across182files; tests/fixtures9520/41011; reference0/9506. Delta8229deduplicated recorded lines. Historical Session17 group totals exactly reproduced. Physical-source reading is separate from correctness, security, runtime/device/release acceptance and remaining upstream evidence. JSON and reproducer remain under /private/tmp; no new repository planning document.
+- limits: Deferred UDisks allocation/receipt cleanup ambiguity remains an unpromoted conditional lead without native evidence; no quota-driven finding. Release lock three pins/161per-package unique hashes parsed only, without upstream authenticity/licence/CVE clearance. No full revalidation of older findings, source commit/push, native/device/worker/model/host operation or new PR.
+- publication: Current-message existing-PR update authorised; publication/readback and final record checks are appended after execution.
+- published: #88 comment6639711142 (18138characters) and refreshed description(5734characters) through existing authenticated CLI after approved network access; connector writes previously lacked access. Prepared Markdown/JSON equality and fresh connector readback matched exact comment/body/title. Seven discussion entries include one Session18 comment. PR open/draft/unmerged/mergeable=false; head c9342439ca98eb4c89626b3262665ebc72a4003a, base739c9c0f247a5cced5fe76fe50f832bbb551efb7, three commits/one report file unchanged. No new PR/source commit/push/merge; current67 findings are in discussion, file diff remains Session06.
+- verified: Prepublication whitespace/count/uniqueness checks passed for Sessions01–18/R01–R68,67retained(5P1,62P2), ledger headings/anchors/newlines. Historical coverage totals exactly reproduced and8229deduplicated new lines/per-file arithmetic verified. Git identity/index/exact dirty paths unchanged apart from existing report/two ledgers. Final publication-record checks follow; no extra runtime/test suite for PR metadata.
+- final_checks: After remote-outcome records, whitespace/session/finding/ledger consistency and recomputed coverage totals passed;77211reviewed/40997remaining. Exact dirty paths/index/branch/HEAD/tree checks passed with source preserved. Readback already matched published comment/body/title exactly; no broader suite repeated for record-only additions.
+
+<a id="ac-20261105-audit-continue-19"></a>
+## AC-20261105-AUDIT-CONTINUE-19 — Efficient test-domain review and three bounded findings
+- date: 2026-11-05
+- prompt_id: UP-20261105-AUDIT-CONTINUE-19
+- changed: Added Session19 and R69–R71, allP2; cumulative70retained(5P1,65P2), R01withdrawn/unresolved. Existing IDs/dispositions retained. No application fixes/protected-doc changes.
+- findings: Incomplete helper-copy destination reused until recovery blocks; safe uncertainty language rejected as settled reference judgment; accepted model-download cancellation still follows another HTTPS redirect. Parent traced source/controls and independently reran all three saved bounded proofs.
+- inspected: Three fresh subagents read6116Documents/OCR,5036model/runtime,4019update/recovery and4065worker/dispatch test lines; parent read2873frontend test/support lines. Complete assigned totals22109include rereads; supplemental production/test-helper ranges are in report. No index/truncated-output-only whole-file claim.
+- checks: No existing broad suite rerun. Parent observed one temp helper-copy/retry/block assertion scenario, four exact-parser/citation-resolver cases, and two scripted-transport unittest cases passing. Delegated executions corroborate the same cases; the first in-memory cancellation run repeats one saved case. No real helper/process, model, network, native PDF/OCR/device/installer or host operation. Local urllib3 2.8.0 stream semantics read as source; prepared .venv lacked urllib3 for inspection, no install attempted.
+- counterchecks: Pairing fields actually cleared in production despite weak test names; profile/runtime fingerprints counter obsolete-test-result lead; unsafe settled reference judgment still refused; cancelled operation eventually installs nothing when fake iterator yields. Fresh per-file pool rejected unread-connection corruption theory. Development fixture tail not inflated into packaged-app vulnerability. Earlier UDisks/busy-marker/newline leads remain unpromoted.
+- coverage: Historical Session18 totals exactly reproduced. Current97034/118208physical source/config/fixture-text lines reviewed(82.09%);21174remaining/unrecorded(17.91%), comprising11668tests/fixtures+9506reference. Delta19823deduplicated lines. Active source/config inventory67691lines remains covered. Inspection completeness is separate from correctness, security, runtime/device/release acceptance and upstream evidence.
+- publication: Local records/prepared continuation only; last published #88 continuation is Session18/67 findings. Current messages lack new explicit GitHub-write instruction under AGENTS.md section4. No Git/GitHub write, source commit/push, merge or new PR occurred.
+- limits: Characterizations establish exact fake/helper/parser behavior and controls, not native/live conditions. No claim that every prior finding was freshly validated. Final record/coverage/dirty-tree checks are appended after execution.
+- prepared: /private/tmp/refinix-review-session19-VC0LNd contains continuation.md/comment.json(16474characters) and pr-description.md/pr-update.json(5184characters); exact Markdown/JSON equality passed, title/body fields only. User rate-window context omitted from proposed public comment. No remote write attempted; permission checkpoint remains under AGENTS section4.
+- final_checks: git diff --check and record/coverage checks passed: Sessions01–19,R01–R71once,70retained(5P1,65P2), unique ledger anchors/headings, clean whitespace/newlines and exact payloads. Historical coverage groups reproduced;19823deduplicated new lines/per-file complements verified. Source identity/aditya/index and exact dirty-path set preserved (existing report/two ledgers only). Current measurement preserved as /private/tmp/refinix-review-coverage-session19.json; no broad suite repeated for records.
+
+<a id="ac-20261105-audit-publish-19"></a>
+## AC-20261105-AUDIT-PUBLISH-19 — Published approved update and saved requested handoff
+- date: 2026-11-05
+- prompt_id: UP-20261105-AUDIT-PUBLISH-19
+- changed: Published prepared Session19 as #88 comment6665565931(16474characters) and approved description(5184characters); updated current audit publication status and appended observation, preserving historical preparation checkpoint. Total70retained(5P1,65P2), recorded coverage82.09%/17.91%remaining. No finding/source fix or protected-doc change.
+- github: Existing authenticated CLI used after approved network access because connector writes previously lacked access. Fresh connector readback matched exact comment/body/title; eight discussion entries include one Session19 post. PR open/draft/unmerged/mergeable=false, unchanged head c9342439ca98eb4c89626b3262665ebc72a4003a/base739c9c0f247a5cced5fe76fe50f832bbb551efb7, three commits/one report file. No new PR/source commit/push/merge; file diff remains Session06.
+- memory: User explicitly requested handoff memory. Added one new note at /Users/adityatadge/.codex/memories/extensions/ad_hoc/notes/20261105T181043Z-refinix-review-session19.md using exclusive creation;19lines/5821bytes, exact prepared-note byte comparison passed. Records source/PR baseline, counts/coverage/method, remaining categories, artifacts/fallback and scoped continuation permissions. Existing memory files were not edited.
+- verified: Prepared payload equality and exact remote readback passed; no test suite rerun for publication/memory persistence. Final record/source-preservation checks are recorded after execution.
+- limits: Publication and saved memory are not fixes, native/device/model/runtime observations, independent review acceptance or release clearance. Dated state must be refreshed when next-chat source/PR state could have changed.
+- final_checks: Publication record count/uniqueness/whitespace, exact saved-note bytes, coverage97034reviewed/21174remaining and ledger-anchor checks passed. Exact dirty paths/index/aditya/HEAD/tree preserved; existing report/two ledgers only. Remote content/title/state already exact-verified; no source/test/native action added.
+
+<a id="ac-20261105-audit-continue-20"></a>
+## AC-20261105-AUDIT-CONTINUE-20 — Remaining test review and Unicode search finding
+- date: 2026-11-05
+- prompt_id: UP-20261105-AUDIT-CONTINUE-20
+- changed: Added Session20 and R72(P2): case-insensitive saved-chat search misses non-ASCII case variants in titles/messages. Total71retained(5P1,66P2); R01 remains withdrawn/unresolved. Updated current checkpoint; prior findings/dispositions preserved. Application source and protected docs unchanged.
+- inspected: Completed all45test/fixture files with gaps at Session19, adding11668deduplicated recorded lines. Coordinator state/privacy/surface, Code/document integration, update/contracts, desktop build, retained deployment, C07 fixtures and operator/CI tooling tests; exact ranges/counterchecks in cumulative report. One agent; no delegation.
+- checks: Existing conversation module28passed. Saved /private/tmp/refinix-session20-unicode-search.py ran8query cases plus1draft-exclusion control against real database functions in temporary state:2non-ASCII case misses,6positive query controls, draft exclusion and saved-state assertions passed. Socket connects/subprocess creation guarded. No browser/native/model/network condition or repair reproduced.
+- coverage: Same118208line/301file denominator. Overall108702reviewed(91.96%),9506remaining(8.04%); active67691/67691, tests/fixtures41011/41011 across98files, reference0/9506across21files. Reading coverage is separate from execution/correctness/security/acceptance. Reference group includes actual public-website export inputs; it is not all unused code.
+- publication: Fresh connector metadata shows #88open/draft/unmerged/mergeable=false; unchanged headc9342439ca98eb4c89626b3262665ebc72a4003a/base739c9c0f247a5cced5fe76fe50f832bbb551efb7,3commits/1report file. Latest published description remains Session19/70findings. No remote write attempted or authorised; Session20local.
+- limits: Guard reapplication/invalid benchmark metrics remain conditional unpromoted leads. Existing UDisks/busy-marker/newline leads remain unresolved. No new source fixes, protected-doc edits, source commit/push, native/device/runtime/worker/host action, dependency install, download or global-memory update. Final record/coverage/source-preservation checks follow execution.
+- final_checks: Record whitespace/newlines, Sessions01–20/R01–R72uniqueness,71retained(5P1,66P2),newledgeranchors/headings and frozen Session19coverage reproduction passed. All301per-file complementary ranges and11668newlines verified; snapshot /private/tmp/refinix-review-coverage-session20.json. Exact dirty paths/index/aditya/HEAD/tree preserve application source.
+
+<a id="ac-20261106-audit-continue-21"></a>
+## AC-20261106-AUDIT-CONTINUE-21 — Website/reference reading complete and exported guidance finding
+- date: 2026-11-06
+- prompt_id: UP-20261106-AUDIT-CONTINUE-21
+- changed: Added Session21 and R73(P2): actual website export retains obsolete Ollama-only/team-qualified/manual-selection instructions beside Beta downloads. Total72retained(5P1,67P2), R01withdrawn/unresolved. Current checkpoint updated; application source, protected docs and prior dispositions preserved.
+- inspected: All21remaining website/design/reference files read in full, adding9506deduplicated physical lines. Actual public site/manual HTML/CSS, static application mocks, shared design tokens/styles/scripts and target-workflow diagram; exact ranges and connected production/export counterchecks recorded in cumulative report. One agent, no delegation.
+- checks: Existing scripts.test_build_site module10passed. /private/tmp/refinix-session21-site-characterization.py exported actual HTML/CSS with15synthetic assets and fixture Beta metadata, preserving visible obsolete guidance and non-download content while generating download/pending-device labels. Pure production admission/compatibility/Auto checks passed for both Ollama and llama.cpp unmeasured fixtures; incompatible decoder, remote locality, missing vision and disabled-model controls refused. Initial harness-only resolved-path alias assertion corrected before successful export; production unchanged.
+- coverage: Fixed301file/118208line reading inventory now118208reviewed(100.00%),0remaining. Groups67691active,41011tests/fixtures,9506reference. Completion is physical-source inspection only; excluded Markdown/templates/media/qualification artifacts/vendor/upstream material, correctness/security assurance, prior-finding revalidation and native/device/release acceptance retain separate boundaries.
+- counterchecks: Static mock pages not exported or packaged by default; public website fonts do not prove application networking. Target diagram and sample/future labels are not completed-run claims. Prior conditional UDisks/busy-marker/newline/guard/benchmark leads remain unpromoted. No live website/browser/runtime/device condition was reproduced.
+- publication: Session21local, alongside unpublished Session20. No remote read/write this session; latest #88 metadata observation remains Session20 and latest published continuation at that observation is Session19. No source fix, protected-doc edit, Git write, installation/download, host action or global-memory update.
+- next: Challenge and prioritise retained findings into a coherent repair/verification proposal, separating standalone Beta, deferred worker/operator and native/human evidence needs. Inventory closure does not clear findings or authorise implementation/publication. Final record/coverage/source-preservation checks follow execution.
+- final_checks: Sessions01–21/R01–R73uniqueness,72retained(5P1,67P2),newledgeranchors/headings,whitespace/newlines and git diff --check passed; historical duplicate ledger anchors match HEAD unchanged. Frozen Session20groups/allper-file ranges reproduced;9506newline delta,301emptycomplements,118208total reviewed verified. Snapshot /private/tmp/refinix-review-coverage-session21.json; helper supports --through-session20. Exact dirty-path/index/aditya/HEAD/tree checks preserve source and existing records only.
+
+<a id="ac-20261106-audit-plan-22"></a>
+## AC-20261106-AUDIT-PLAN-22 — Prepared prioritised repair and verification handoff
+- date: 2026-11-06
+- prompt_id: UP-20261106-AUDIT-PLAN-22
+- changed: Added planning-only Session22 to existing cumulative report and refreshed current checkpoint/start-here context. Every retained R02–R73 allocated once across six coherent outcomes, with per-ID regression/repaired-outcome targets, dependency/integration guidance, evidence labels and implementing-agent completion requirements. No new finding or changed severity; total72retained(5P1,67P2), R01withdrawn/policy hold.
+- priority: Local safety/ownership9; canonical Chat/Documents/Code correctness16; updates/release integrity12; model setup/usable controls13; supporting build/benchmark2; deferred mesh20. Total52standalone/website/operator and20deferred. R12safe public-verifier boundary is required before its next use; R16missing regression selection captured early; R37isolation precedes exposure of corrected R36admission.
+- inspected: Current PROJECT/active Phase5/security/release boundaries; retained finding/correction/disposition records; selected live source for sandbox journal ownership, Windows directory handles, public-verifier writes and packaged mesh disablement. This is planning from accumulated evidence, not a fresh reproduction or independent accept/reject verdict for all72.
+- evidence: Per-ID S/B labels distinguish historical source-only and bounded fake/pure/temp-data characterization. R48native premise/ACL/traversal verification remains open. R01and unpromoted UDisks/busy-marker/newline/guard/benchmark leads are excluded from repairs; excluded documents/media/upstream assurance and device/package acceptance retain separate boundaries.
+- handoff: Use current local report; #88diff remains Session06 and latest published discussion at last remote observation is Session19. Sessions20–22local/unpublished. No external message sent and no PR/ref/branch/state changed. Existing AGENTSpermissions/no-delegation/protected-doc and immutable-release rules remain.
+- verified: No application tests, runtime/model/native/browser/device/service/installer/download commands executed. Only source/Git reads and proportionate record/plan allocation/history/coverage checks; final observed results recorded after execution.
+- limits: Planning only; no issue fixed or marked repaired, no protected-doc edit, Git/GitHub write, new handoff file/chat/PR, delegated task or global-memory update. Implementation requires current-source confirmation and the applicable authorisation in the implementing chat.
+- final_checks: All72retainedIDs allocated once(9/16/12/13/2/20);52standalone/website/operator+20deferred;severity/evidence/outcomes,R01hold,Sessions01–22/R01–R73and5P1/67P2verified. Entire prior Session01–21/finding text and pre-append ledger prefixes preserved; new anchors/headings/whitespace/newlines and git diff --check passed. All301coverage ranges/groups equal Session21(118208reviewed,0remaining); excluded references unchanged; snapshot /private/tmp/refinix-review-coverage-session22.json. Exact dirty paths/index/branch/HEAD/tree match pre-plan baseline. No application test or fix performed.
+
+<a id="ac-20261106-audit-publish-23"></a>
+## AC-20261106-AUDIT-PUBLISH-23 — Prepared remaining review publication and Windows field context
+- date: 2026-11-06
+- prompt_id: UP-20261106-AUDIT-PUBLISH-23
+- changed: Added Session23publication scope plus four user-reported Windows observations(WF01installerdownload,WF02appopening,WF03flashingterminals,WF04late-successfulreply), diagnostic targets, source leads/counterchecks and evidence boundaries. No new Rfinding/severity;72retained(5P1,67P2),R01withdrawn. Userclarifiesestimated25+minutesforinstallerdownload;reportedVictus/RTX2050,VRAM4or6GBuncertain;exactpackage/profile/modelunknown.
+- inspected: Fresh #88metadata/eightdiscussion entries, localGitidentity/status, Ollamasupervisor/start handler, managed-engine launch/device-probe, startup/status/runtime-observation paths and selected signature helper sites. Existing launch flags counter a blanket missing-flags diagnosis; no repeated-spawn cause established. Physical-machine/latency causes remain unverified.
+- prepared_scope: Complete Session20/21/22continuations and Windowsfieldnote, then linkedPRdescription; keep Session06diff/source refs/draft/unmerged/conflict unchanged. Explicit current-messageGitHubpublicationpermission applies; no application fixes/tests, source commit/push, release/feed, protected-doc or host action.
+- publication: Fresh read showsPRopen/draft/unmerged/mergeable=false,unchangedheadc9342439ca98eb4c89626b3262665ebc72a4003a/base739c9c0f247a5cced5fe76fe50f832bbb551efb7,3commits/1report file,eightcomments throughSession19. Payload preparation/publication/readback outcomes follow actual execution.
+- limits: Second-hand experience is not measured performance or device acceptance. Do not infer download/model/runtime causes from laptopage/GPUname. No Windows package, model, benchmark, nativeprocess, speedtest, installer or host/service action executed; no additional directmessage/newPR/chat/delegation/globalmemoryupdate.
+- published: Exact Session20comment6667436414(15244characters),Session21comment6667441097(14667),Session22handoffcomment6667451245(36153)andWindowsreportcomment6667458771(6878);body-onlyPRdescriptionupdate7523characterswithcomplete linkedreadingmap. AllR01–R73headings accessible across historicaldiff/discussion;R01withdrawal preserved. No app fix or source commit/push.
+- method: Connector comment write returned403ResourceNotAccessibleByIntegration;existing authenticatedCLIcompleted authorisedfourPOSTs/body-onlyPATCH. No newlogin/key or repeatedconnectorwrite;refs/title/draft/conflict/reportdiffunchanged.
+- readback: Exact connector comparisons against preparedMarkdown/JSONpassed forfournewcomments/description;eightoldercommentbodiespreserved;12discussionentries. PRopen/draft/unmerged/mergeable=false,headc9342439ca98eb4c89626b3262665ebc72a4003a/base739c9c0f247a5cced5fe76fe50f832bbb551efb7,3commits/1reportfile. Fresh8November2026resume/readbackpassed;noadditionalremote write or duplicate publication.
+- checkpoint: Currentreport/start-hereupdatedtopublishedhandoffandreportedWindowsfollow-up. PriorSession01–22historypreserved.72retained(5P1,67P2),R01policyhold;301file/118208line readingboundaryunchanged. Publication is not repair/native/device/release acceptance. Final localrecord/history/coverage/source-preservation checks follow execution.
+- final_checks: 2026-11-08exactfourpublishedbodies/uniqueposts,description,8olderbodiesandPRtitle/refs/draft/unmerged/conflict/fileguardverified. Sessions01–23/R01–R73once,72retained(5P1,67P2),72planIDsand4user-reportedWindowsobservationsverified;priorSession01–22/ledgerprefixespreserved;newanchors/headings/whitespace/newlinesandgit diff --check passed. Coverageall301ranges/groupsmatchSession22(118208reviewed,0remaining),15excludedreferencesunchanged;snapshot /private/tmp/refinix-review-coverage-session23.json. Exactdirtypaths/index/aditya/HEAD/treematchbaseline;noapplicationtest/fix/additionalremotewrite during receipt completion.
+
+<a id="ac-20261108-audit-cold-24"></a>
+## AC-20261108-AUDIT-COLD-24 — Published complete size assessment; independent PR review running
+- date: 2026-11-08
+- prompt_id: UP-20261108-AUDIT-COLD-24
+- changed: Appended Session24assessment/inventory to existing cumulative record. Published exact34938character comment6720520876 and linked8450character body-onlyPRdescription. Includes383filemanifest,113325physicalsource,22214working-tree/21597committeddoclines,142011working-tree/141394committedtextlines;617lineledgerdifference disclosed.7308lines/22filesarearchive/consolidationcandidates,notprovensafedeletion/deadcode. No app fix/newRfinding;72retained(5P1,67P2),R01hold.
+- publication: Fresh connectorreadbackmatchedcomment/description;13discussionentriesandall12olderbodiespreserved. ExistingauthenticatedCLIusedafterknownconnector403;title/refs/draft/nonmergeableguardpreserved. No newPR/sourcecommit/push/merge or branch/ref/release/feed mutation.
+- independent_review: Afterverifiedpublication,spawnedonepr88_cold_reviewagentwithfork_turns=none. PRURLonlyhandoffentry;noauditorconclusions/countsgiven. Itmustreadallpublishedrecords/sourceasneededandreturnall-IDdispositionsplusPR/plan/cleanup/evidence/completenessassessment. Parentunpublishedreport/ledger/scratchcontextforbidden;noedits/tests/live/native/GitHubwrites/furtherdelegation. Sameworkspace/tools;freshchatcontext,notanexternalcloudisolationclaim.
+- verification: Prepublication383filemeasurementsandcandidate/snapshotreconciliationchecked;exactpayload/readbackandPRguardcheckscompleted. No applicationtestorfixed-findingclaim. Independentresult/follow-uppublication/finalrecordchecksawaitactualcompletion.
+- independent_result: Published verbatim fresh-contextreport6720704729(51711characters). All73IDsdispositioned;72source-mechanismsaccepted(5P1,67P2),0rejected;R01withdrawn/policyhold. OneP2PR-publicationgap:readingnumerator/attributionstilllocal;notnewapplicationfinding. Parentverifiedrows/counts/sourcepermalinkbounds;didnotrewriteverdict. Noapp/native/tests/GitHubwritesbychild.
+- provenance_response: PublishedPart1comment6720728845(51197chars),Part2comment6720734767(42180):missingS07–15coverage,portablepublic-inputparser,301normalizedrange/witnessmanifest,CSScatchup,legacyendpointclamping,historicalper-filedeltas. Parentpublic-corpusreplayexactlymatchesfrozen301-file118208-lineunion;reversehistoricalreconstruction68982/77211/97034/108702/118208andincrements8229/19823/11668/9506passed.19unresolvedreferencesareexcludedMarkdown;noextra sourcecredit.
+- response_readback: Allfournewbodiesexact,all12olderbodiespreserved,16comments;description10383charswithalllinks. Title/refs/draft/unmerged/nonmergeableguard/3commits/1reportfileunchanged. Samechildresumedforindependentpublished-responsecheck;originalreportretained;noadditionalspawn. Follow-up/resultpublication/finalrecordchecksawaitcompletion.
+- independent_followup: Publishedseparaterecheck6720824893(9547characters);sameagentusedpublicinputs/pinnedsourceandfullyclosedoriginalP2provenancegap. Independentlyreproduced301paths/118208lines/337witnesses,19excludedMarkdownrefs,allrangesandexactSession17–21chronologicalper-fileincrements;5overlonglegacyrangesnormalizewithoutnonexistentcredit. Originalreporthash28b5f6099da40c6190b29126932fe19abdf9aebe31c250118862ff887a8ce49aunchanged;72sourcefindingsretained,R01hold;noappfix/newRfinding.
+- remaining_note: NonblockingP3onlyinreproducerraw-attributionmetadata:C6:L12bareworkflow/CIshorthandcanmisattachtoDockerfile([126,45]empty,42–45wrong). Correctexplicitmarks/priorfullfileandallselectedwitnesseskeeptotals/historyunchanged. Laterparsercleanuprecommended;nofixperformed. NotR74orreopenP2.
+- final_publication:17comments;exact5newbodies(34938/51711/51197/42180/9547chars),11915characterbody-onlydescription,all12olderbodiesandtitle/refs/draft/unmerged/nonmergeableguard/3commits/1historicalreportdiffpreserved. Currentcheckpoint/start-hereupdatedtocompletedindependenthandoff;singlefresh-contextchildfinished,nofurtheragents. Noapplicationtests/imports/native/model/hostaction,sourcecommit/push,merge,newPR,protected-doc/global-memoryeditordeletions. Finalrecord/sourcechecksawaitexecution.
+- final_checks: Fiveexactuniqueposts/description/12olderbodies/PRguardpassed;independent73IDdispositions/hash/verbatimfollowup,P2closed/P3visible,383frozenfilecountsand22/7308candidates,301file118208linecurrent/frozen/publiccoveragepassed. Sessions01–24/R01–R73and72planIDs,newanchors/headings,whitespace/newlines/git diff --check andpriorSession01–23/ledgerprefixespreserved. Exactdirtypaths/index/aditya/HEAD/treematchbaseline;singlechildfinished. Coverage /private/tmp/refinix-review-coverage-session24.json;payload/readback /private/tmp/refinix-publication-session24. Noapplicationtest/fix/deletion orfurtherGit/GitHubwriteforrecordcompletion.
+
+<a id="ac-20261112-distributed-plan"></a>
+## AC-20261112-DISTRIBUTED-PLAN — Prepared distributed architecture initial plan
+- date: 2026-11-12
+- status: docs-only
+- prompt_id: [UP-20261112-DISTRIBUTED-PLAN](userprompts.md#up-20261112-distributed-plan)
+- changed: Added a proposed post-Beta Phase 3 execution plan covering reachable-LAN discovery, stable authenticated identities, bilateral directional pairing, private model inventory, model/device Auto routing, portable receiver dependencies, aggregate admission, durable receipts/recovery and qualified workflow/platform acceptance.
+- reviewed: Two read-only subagents examined architecture/source reuse and trust/recovery, then reviewed the full draft. Applied method-name, default-deny activation, identity-before-secret and private-key-clone limitation corrections. Current harness, strict legacy remote profiles, canonical coordinator ownership and standalone Beta scope remain intact.
+- evidence: Local source e6b9858d880c8200cce6e8a4ca2784190c662f44; remote dev bbaaf14f701f0bbec76ec13d346ad725ca7a44db; differences limited to five workflow files. Primary mDNS/DNS-SD, platform and discovery-library sources linked in the plan; no dependency adopted.
+- verified: Documentation-relative links and ten future test paths exist; Markdown whitespace/fences and git diff --check passed. Existing ledger prefixes, review files, local HEAD and index preserved. Isolated PR payload uses the remote integration baseline plus this plan and only the two new ledger entries.
+- limits: Static planning/review only. No application tests, implementation, installer/migration, live model/runtime/worker/device checks, network/service changes, release action or merge. Future builder/model undecided. New plan is proposed, not device-observed or release-accepted.
+- next: Review the plan, then separately authorise a coherent implementation outcome and its applicable checks; secure bootstrap and any remote-admission policy change remain explicit pre-exposure gates.

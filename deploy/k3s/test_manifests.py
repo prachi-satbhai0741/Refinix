@@ -56,7 +56,7 @@ class TestPinnedDigests(unittest.TestCase):
                       "the worker Deployment must pin the recorded Ubuntu build")
 
     def test_redis_image_matches_od08(self):
-        architecture = (ROOT / "docs/architecture.md").read_text()
+        architecture = (ROOT / "docs/archive/architecture.md").read_text()
         redis = [t for _, k, n, t in documents()
                  if k == "Deployment" and n == "redis"][0]
         digest = re.search(r"image:\s*redis@(sha256:[0-9a-f]{64})", redis).group(1)

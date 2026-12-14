@@ -3,7 +3,7 @@
 This is the operational starting point for the retained Linux/Kubernetes backend,
 not a second task board or a claim of current deployment readiness. Use it during
 P02/P07–P12 and later P21/P22 under the [active plan](../tasks.md#numbered-execution-tasks).
-The [architecture](architecture.md#kubernetes-execution-profile--alpha) defines the
+The [architecture](archive/architecture.md#kubernetes-execution-profile--alpha) defines the
 backend; [security](security.md) owns enforcement; [evaluation](evaluation.md#beta-acceptance)
 owns acceptance. Portable desktop peers follow P08/P09 rather than inheriting
 Kubernetes or terminal setup as an end-user requirement.
