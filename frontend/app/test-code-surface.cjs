@@ -467,10 +467,21 @@ test('a late file response never paints under another project', async () => {
   const slow = p.requests.pop();
   // The person moves on before the answer arrives.
   p.run('codeGeneration += 1; viewerToken += 1;');
-  slow.reply({ path: 'README.md', lines: ['STALE CONTENT'] });
+  slow.reply({ repo_id: 'repo-a', path: 'README.md', lines: ['STALE CONTENT'] });
   await tick();
   assert.ok(!p.document.getElementById('viewer-body').textContent
               .includes('STALE CONTENT'));
+});
+
+test('a late refresh cannot replace the same path in another project', async () => {
+  const p = explorerPage();
+  p.run(`openFile = { repo_id: 'repo-a', path: 'README.md' }; refreshOpenFile();`);
+  await tick();
+  const slow = p.requests.pop();
+  p.run(`codeGeneration++; openFile = { repo_id: 'repo-b', path: 'README.md' };`);
+  slow.reply({ repo_id: 'repo-a', path: 'README.md', lines: ['STALE CONTENT'] });
+  await tick();
+  assert.equal(p.run('openFile.repo_id'), 'repo-b');
 });
 
 test('switching project clears the open file and the selection', async () => {
@@ -722,7 +733,7 @@ test('the file view is re-read from disk after Apply and after Undo', async () =
       }
     }
     assert.ok(view, `${start} must re-read the open file`);
-    view.reply({ path: 'a.py', lines: ['new from disk'] });
+    view.reply({ repo_id: 'repo-a', path: 'a.py', lines: ['new from disk'] });
     await tick();
     assert.match(p.document.getElementById('viewer-body').textContent,
                  /new from disk/);

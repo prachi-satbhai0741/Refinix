@@ -1,5 +1,11 @@
 # Refinix forensic audit and continuation
 
+**[Batch 1 clean LF results](forensic-batch-1.md#clean-lf-verification-of-the-uncommitted-fixes) · 15 December 2026.** The uncommitted 15-file patch passed both byte checks. Across 2,586 offline outcomes, 2,511 passed and 75 skipped, with no remaining failures or errors after retries. Windows worker staging renames were intermittent. The 108 excluded methods and platform qualification remain open.
+
+**[Batch 0 clean LF follow-up](forensic-batch-0.md#clean-lf-verification) · 15 December 2026.** Both previously failing checks passed in repeated clean LF checkouts of ff9408f. The desktop checkout test and all 33 C07 methods passed without skips. All 412 tracked files matched Git. Both failures reproduced in the original workspace, where 140 paths retain CRLF. The full-suite totals below describe that workspace.
+
+**[Batch 1 working-tree results](forensic-batch-1.md) · 15 December 2026.** Of 2,586 offline outcomes, 2,509 passed, two failed, none errored and 75 skipped. Both failures were specific to the original checkout in the follow-up comparison. R01 is undecided and platform acceptance remains outstanding.
+
 **[Batch 0 verification update](forensic-batch-0.md) · 15 December 2026.** Across 2,565 completed outcomes, **2,488 passed, two failed, none errored and 75 skipped**. The two remaining failures detect checkout line endings and fixture byte drift. The Windows helper test completed without a crash. Fourteen additional host-dependent checks now report explicit skips. Native and hosted evidence remains outstanding. Production files were left untouched.
 
 14 December 2026 · yug · cc5de37dd76f8fb9bf68a6365982a3f200174ad0

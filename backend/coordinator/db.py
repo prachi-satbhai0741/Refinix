@@ -38,6 +38,16 @@ APPLICATION_ID = 0x52464E58
 LOCK = threading.RLock()
 
 
+def _committing(primitive):
+    """Public single-write API. Compound writes call private primitives
+    under one lock and transaction, never a nested connection context."""
+    @wraps(primitive)
+    def write(conn, *args, **kwargs):
+        with LOCK, conn:
+            return primitive(conn, *args, **kwargs)
+    return write
+
+
 def serialized(operation):
     @wraps(operation)
     def call(*args, **kwargs):
@@ -701,6 +711,15 @@ def new_id() -> str:
     return str(uuid.uuid4())
 
 
+class _SharedConnection(sqlite3.Connection):
+    # Direct single-statement readers outside this module must also wait
+    # while another thread owns an uncommitted unit of work. Multi-statement
+    # snapshots and all writers still need LOCK around the entire operation.
+    @serialized
+    def execute(self, *args, **kwargs):
+        return super().execute(*args, **kwargs)
+
+
 def connect(path: Path, *, owner=None,
             admitted: Admission | None = None) -> sqlite3.Connection:
     """Open the canonical store for writing, after admission.
@@ -720,7 +739,7 @@ def connect(path: Path, *, owner=None,
         path.parent.chmod(0o700)
     except OSError:
         pass
-    conn = sqlite3.connect(path, check_same_thread=False, timeout=30)
+    conn = sqlite3.connect(path, check_same_thread=False, timeout=30, factory=_SharedConnection)
     try:
         path.chmod(0o600)
     except OSError:
@@ -982,6 +1001,50 @@ class ChatBusyError(ValueError):
     pass
 
 
+def _queue_cleanup(conn, kind, name):
+    conn.execute("INSERT INTO meta(key,value) VALUES (?,?)",
+                 ("cleanup:" + new_id(), json.dumps([kind, name])))
+
+
+@serialized
+def pending_cleanup(conn):
+    return conn.execute("SELECT COUNT(*) FROM meta WHERE key GLOB 'cleanup:*'").fetchone()[0]
+
+
+def retry_cleanup(conn, attachment_root=None, artifact_root=None):
+    """Only committed intents are eligible. Roots come from the coordinator.
+    Missing files are success after a crash between unlink and acknowledgement.
+    """
+    roots = {"attachments": attachment_root, "artifacts": artifact_root}
+    with LOCK:
+        rows = conn.execute("SELECT key,value FROM meta WHERE key GLOB 'cleanup:*'").fetchall()
+    for key, value in rows:
+        try:
+            kind, name = json.loads(value)
+            root = roots.get(kind)
+            if root is None or not isinstance(name, str) or Path(name).name != name:
+                continue
+            # Older records can have non-UUID basenames. Never accept paths
+            # or remove a file referenced by a surviving row.
+            if name in ("", ".", "..") or any(c in name for c in ":/\\\0"):
+                continue
+            if root.is_symlink() or getattr(root, "is_junction", lambda: False)():
+                continue
+            with LOCK:
+                if conn.execute(f"SELECT 1 FROM {kind} WHERE stored_name=?", (name,)).fetchone():
+                    continue
+            _unlink_stored(root, name)
+        except (OSError, ValueError, TypeError):
+            continue
+        try:
+            with LOCK, conn:
+                conn.execute("DELETE FROM meta WHERE key=?", (key,))
+        except sqlite3.Error:
+            # The logical deletion already committed. Leave the receipt for
+            # the next sweep, which tolerates an already absent file.
+            continue
+
+
 def delete_chat(conn, chat_id: str, attachment_root: Path | None = None,
                 artifact_root: Path | None = None) -> None:
     """Remove a chat with its messages, jobs, attempts, events, draft and files."""
@@ -998,8 +1061,7 @@ def delete_chat(conn, chat_id: str, attachment_root: Path | None = None,
             "SELECT artifact_id, stored_name FROM artifacts WHERE chat_id=?",
             (chat_id,)).fetchall()
         for row in artifact_rows:
-            if artifact_root is not None:
-                _unlink_stored(artifact_root, row["stored_name"])
+            _queue_cleanup(conn, "artifacts", row["stored_name"])
             conn.execute("DELETE FROM approvals WHERE repo_id=?", (row["artifact_id"],))
             conn.execute("DELETE FROM code_audit WHERE repo_id=?", (row["artifact_id"],))
         conn.execute("DELETE FROM artifacts WHERE chat_id=?", (chat_id,))
@@ -1014,12 +1076,12 @@ def delete_chat(conn, chat_id: str, attachment_root: Path | None = None,
         conn.execute("DELETE FROM jobs WHERE chat_id=?", (chat_id,))
         conn.execute("DELETE FROM messages WHERE chat_id=?", (chat_id,))
         conn.execute("DELETE FROM drafts WHERE chat_id=?", (chat_id,))
-        if attachment_root is not None:
-            for row in conn.execute(
-                    "SELECT stored_name FROM attachments WHERE chat_id=?", (chat_id,)):
-                _unlink_stored(attachment_root, row["stored_name"])
+        for row in conn.execute(
+                "SELECT stored_name FROM attachments WHERE chat_id=?", (chat_id,)):
+            _queue_cleanup(conn, "attachments", row["stored_name"])
         conn.execute("DELETE FROM attachments WHERE chat_id=?", (chat_id,))
         conn.execute("DELETE FROM chats WHERE chat_id=?", (chat_id,))
+    retry_cleanup(conn, attachment_root, artifact_root)
 
 
 # SQLite LIKE treats % and _ as wildcards. A literal search must escape them,
@@ -1030,6 +1092,7 @@ def _literal(term: str) -> str:
                 .replace("_", "\\_"))
 
 
+@serialized
 def search(conn, term: str, limit: int = 40) -> list[dict]:
     """Literal, case-insensitive search over titles and message text.
 
@@ -1320,17 +1383,17 @@ def attachments_by_message(conn, chat_id: str) -> dict[str, list[dict]]:
     return grouped
 
 
-@serialized
 def delete_attachment(conn, root: Path, attachment_id: str) -> None:
-    row = conn.execute("SELECT * FROM attachments WHERE attachment_id=?",
-                       (attachment_id,)).fetchone()
-    if row is None:
-        raise KeyError(attachment_id)
-    if row["state"] != "received":
-        raise AttachmentRejected("A file that was already sent cannot be removed here.")
-    _unlink_stored(root, row["stored_name"])
-    with conn:
+    with LOCK, conn:
+        row = conn.execute("SELECT * FROM attachments WHERE attachment_id=?",
+                           (attachment_id,)).fetchone()
+        if row is None:
+            raise KeyError(attachment_id)
+        if row["state"] != "received":
+            raise AttachmentRejected("A file that was already sent cannot be removed here.")
+        _queue_cleanup(conn, "attachments", row["stored_name"])
         conn.execute("DELETE FROM attachments WHERE attachment_id=?", (attachment_id,))
+    retry_cleanup(conn, attachment_root=root)
 
 
 def _unlink_stored(root: Path, stored_name: str) -> None:
@@ -1341,30 +1404,32 @@ def _unlink_stored(root: Path, stored_name: str) -> None:
         target.unlink(missing_ok=True)
 
 
-@serialized
-def bind_attachments(conn, draft_chat_id: str, chat_id: str, message_id: str) -> list[dict]:
+def _bind_attachments(conn, draft_chat_id: str, chat_id: str, message_id: str) -> list[dict]:
     """Attach the pending selection to the request that was just sent."""
     stamp = now()
-    with conn:
-        conn.execute(
-            "UPDATE attachments SET state='sent', message_id=?, chat_id=?"
-            " WHERE chat_id=? AND state='received'",
-            (message_id, chat_id, draft_chat_id))
-        conn.execute("UPDATE chats SET updated_at=? WHERE chat_id=?", (stamp, chat_id))
+    conn.execute(
+        "UPDATE attachments SET state='sent', message_id=?, chat_id=?"
+        " WHERE chat_id=? AND state='received'",
+        (message_id, chat_id, draft_chat_id))
+    conn.execute("UPDATE chats SET updated_at=? WHERE chat_id=?", (stamp, chat_id))
     return list_attachments(conn, message_id=message_id)
 
 
-@serialized
-def add_message(conn, chat_id: str, role: str, text: str, job_id=None) -> str:
+bind_attachments = _committing(_bind_attachments)
+
+
+def _add_message(conn, chat_id: str, role: str, text: str, job_id=None) -> str:
     message_id, stamp = new_id(), now()
-    with conn:
-        conn.execute(
-            "INSERT INTO messages(message_id, chat_id, role, text, created_at, job_id)"
-            " VALUES (?,?,?,?,?,?)",
-            (message_id, chat_id, role, text, stamp, job_id),
-        )
-        conn.execute("UPDATE chats SET updated_at=? WHERE chat_id=?", (stamp, chat_id))
+    conn.execute(
+        "INSERT INTO messages(message_id, chat_id, role, text, created_at, job_id)"
+        " VALUES (?,?,?,?,?,?)",
+        (message_id, chat_id, role, text, stamp, job_id),
+    )
+    conn.execute("UPDATE chats SET updated_at=? WHERE chat_id=?", (stamp, chat_id))
     return message_id
+
+
+add_message = _committing(_add_message)
 
 
 # --------------------------------------------------------------------------
@@ -1690,6 +1755,7 @@ def create_code_conversation(conn, workspace_id: str, *, title: str,
             "created_at": stamp, "updated_at": stamp}
 
 
+@serialized
 def code_conversations(conn, workspace_id: str, limit: int = 100) -> list[dict]:
     """Code conversations only, newest first.
 
@@ -1732,6 +1798,7 @@ def code_conversation(conn, chat_id: str, workspace_id: str) -> dict | None:
             "created_at": row["created_at"], "updated_at": row["updated_at"]}
 
 
+@serialized
 def set_conversation_repo(conn, chat_id: str, workspace_id: str,
                           repo_id: str | None) -> None:
     """Bind a Code conversation to the project it is working in."""
@@ -1851,11 +1918,12 @@ def set_edit_result(conn, edit_id: str, state: str, detail: str | None = None) -
                      (state, detail, edit_id))
 
 
-@serialized
-def set_proposal_state(conn, proposal_id: str, state: str) -> None:
-    with conn:
-        conn.execute("UPDATE proposals SET state=? WHERE proposal_id=?",
-                     (state, proposal_id))
+def _set_proposal_state(conn, proposal_id: str, state: str) -> None:
+    conn.execute("UPDATE proposals SET state=? WHERE proposal_id=?",
+                 (state, proposal_id))
+
+
+set_proposal_state = _committing(_set_proposal_state)
 
 
 @serialized
@@ -1999,7 +2067,8 @@ def pending_approvals(conn, workspace_id: str, repo_id: str | None = None,
     if conversation_id:
         sql += " AND conversation_id=?"
         args.append(conversation_id)
-    sql += " ORDER BY requested_at LIMIT 20"
+    sql += " AND expires_at > ? ORDER BY requested_at, approval_id LIMIT 20"
+    args.append(now())
     rows = [r["approval_id"] for r in conn.execute(sql, tuple(args))]
     return [a for a in (public_approval(conn, r, workspace_id) for r in rows)
             if a and a["decision"] == "pending"]
@@ -2090,7 +2159,7 @@ OPERATION_OPEN_STATES = ("pending", "applying")
 def claim_approval_for_write(conn, approval_id: str, workspace_id: str, *,
                              action: str, action_sha256: str, repo_id: str,
                              proposal_id: str, edits: list[dict],
-                             conversation_id: str | None = None) -> dict:
+                             conversation_id: str | None = None, selection_id=None) -> dict:
     """Consume the approval and create the write record in ONE transaction.
 
     This is the whole point of the function. Consuming the approval first and
@@ -2132,7 +2201,7 @@ def claim_approval_for_write(conn, approval_id: str, workspace_id: str, *,
     if decision != "approved":
         raise ApprovalError(decision, f"That request was {decision}.")
 
-    operation_id, stamp = new_id(), now()
+    operation_id, stamp = selection_id or new_id(), now()
     with conn:
         conn.execute("UPDATE approvals SET consumed_at=? WHERE approval_id=?"
                      " AND consumed_at IS NULL", (stamp, approval_id))
@@ -2159,7 +2228,7 @@ def claim_approval_for_write(conn, approval_id: str, workspace_id: str, *,
 
 @serialized
 def create_write_operation(conn, *, workspace_id, repo_id, proposal_id, action,
-                           action_sha256, edits: list[dict]) -> dict:
+                           action_sha256, edits: list[dict], selection_id=None) -> dict:
     """A durable record for a write the access mode allowed without asking.
 
     Full access skips the approval, not the record: a crash mid-write must be
@@ -2173,7 +2242,7 @@ def create_write_operation(conn, *, workspace_id, repo_id, proposal_id, action,
         (workspace_id, proposal_id, action_sha256)).fetchone()
     if existing:
         return write_operation(conn, existing["operation_id"], workspace_id)
-    operation_id, stamp = new_id(), now()
+    operation_id, stamp = selection_id or new_id(), now()
     with conn:
         conn.execute(
             "INSERT INTO write_operations(operation_id, workspace_id, approval_id,"
@@ -2225,16 +2294,46 @@ def set_operation_file(conn, operation_id: str, rel_path: str, state: str,
             (state, detail, now(), operation_id, rel_path))
 
 
-@serialized
-def set_operation_state(conn, operation_id: str, state: str,
+def _set_operation_state(conn, operation_id: str, state: str,
                         detail: str | None = None) -> None:
     terminal = state in ("applied", "partially_applied", "failed")
     stamp = now()
+    conn.execute(
+        "UPDATE write_operations SET state=?, detail=?, updated_at=?,"
+        " finished_at=? WHERE operation_id=?",
+        (state, detail, stamp, stamp if terminal else None, operation_id))
+
+
+set_operation_state = _committing(_set_operation_state)
+
+
+@serialized
+def finish_write(conn, operation_id, state, detail=None, *, update_proposal=True):
+    """A local selection's audit ID doubles as its eventual operation ID.
+    Historical and distributed operations have no such selection. Never
+    infer their mode from current preferences or a later validation.
+    """
     with conn:
-        conn.execute(
-            "UPDATE write_operations SET state=?, detail=?, updated_at=?,"
-            " finished_at=? WHERE operation_id=?",
-            (state, detail, stamp, stamp if terminal else None, operation_id))
+        op = conn.execute("SELECT * FROM write_operations WHERE operation_id=?",
+                          (operation_id,)).fetchone()
+        if op["finished_at"] is not None:
+            return
+        _set_operation_state(conn, operation_id, state, detail)
+        if update_proposal:
+            _set_proposal_state(conn, op["proposal_id"], state)
+        selection = conn.execute(
+            "SELECT * FROM code_audit WHERE audit_id=? AND workspace_id=? AND repo_id=?"
+            " AND action='code.apply_mode' AND outcome='selected'",
+            (operation_id, op["workspace_id"], op["repo_id"])).fetchone()
+        if selection:
+            facts = json.loads(selection["detail_json"])
+            facts["operation_id"] = operation_id
+            if detail:
+                facts["reason"] = detail
+            _record_audit(conn, workspace_id=op["workspace_id"], repo_id=op["repo_id"],
+                          action="code.apply_mode", outcome=state, detail=facts,
+                          conversation_id=selection["conversation_id"],
+                          approval_id=op["approval_id"])
 
 
 @serialized
@@ -2339,19 +2438,20 @@ def _validation_row(row) -> dict:
 
 # ---- audit ----------------------------------------------------------------
 
-@serialized
-def record_audit(conn, *, workspace_id, repo_id, action, outcome, mode=None,
+def _record_audit(conn, *, workspace_id, repo_id, action, outcome, mode=None,
                  approval_id=None, conversation_id: str | None = None,
                  detail: dict | None = None) -> str:
     audit_id = new_id()
-    with conn:
-        conn.execute(
-            "INSERT INTO code_audit(audit_id, workspace_id, repo_id, conversation_id,"
-            " action, outcome, mode, approval_id, detail_json, occurred_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (audit_id, workspace_id, repo_id, conversation_id, action, outcome,
-             mode, approval_id, json.dumps(detail or {}), now()))
+    conn.execute(
+        "INSERT INTO code_audit(audit_id, workspace_id, repo_id, conversation_id,"
+        " action, outcome, mode, approval_id, detail_json, occurred_at)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (audit_id, workspace_id, repo_id, conversation_id, action, outcome,
+         mode, approval_id, json.dumps(detail or {}), now()))
     return audit_id
+
+
+record_audit = _committing(_record_audit)
 
 
 @serialized
@@ -2637,6 +2737,7 @@ class BackupError(RuntimeError):
     """A backup could not be made or verified. Nothing may be written."""
 
 
+@serialized
 def proposal_backups(conn, proposal_id: str, workspace_id: str) -> list[dict]:
     return [dict(row) for row in conn.execute(
         "SELECT * FROM write_backups WHERE proposal_id=? AND workspace_id=?"
@@ -2744,18 +2845,18 @@ def record_artifact(conn, *, workspace_id, chat_id, job_id, attempt_id, workflow
     return public_artifact(conn, artifact_id, workspace_id)
 
 
-@serialized
 def delete_artifact(conn, root: Path, artifact_id: str, workspace_id: str) -> None:
-    row = conn.execute(
-        "SELECT stored_name FROM artifacts WHERE artifact_id=? AND workspace_id=?",
-        (artifact_id, workspace_id)).fetchone()
-    if row is None:
-        return
-    _unlink_stored(root, row["stored_name"])
-    with conn:
+    with LOCK, conn:
+        row = conn.execute(
+            "SELECT stored_name FROM artifacts WHERE artifact_id=? AND workspace_id=?",
+            (artifact_id, workspace_id)).fetchone()
+        if row is None:
+            return
+        _queue_cleanup(conn, "artifacts", row["stored_name"])
         conn.execute("DELETE FROM approvals WHERE repo_id=?", (artifact_id,))
         conn.execute("DELETE FROM code_audit WHERE repo_id=?", (artifact_id,))
         conn.execute("DELETE FROM artifacts WHERE artifact_id=?", (artifact_id,))
+    retry_cleanup(conn, artifact_root=root)
 
 
 @serialized
@@ -2807,8 +2908,7 @@ def set_artifact_state(conn, artifact_id: str, workspace_id: str, state: str) ->
                      (state, artifact_id, workspace_id))
 
 
-@serialized
-def create_job(conn, *, workspace_id, chat_id, request, task_type="chat",
+def _create_job(conn, *, workspace_id, chat_id, request, task_type="chat",
                skill_id=None, output_format=None, doc_workflow=None, reuse_source_ids=None) -> str:
     """One job row. The document choices travel with the request that made
     them, so a reopened conversation reports what actually ran rather than
@@ -2818,18 +2918,45 @@ def create_job(conn, *, workspace_id, chat_id, request, task_type="chat",
                chat_id=chat_id, state="created", active_attempt_id=None,
                created_at=stamp, updated_at=stamp)
     _job_record(row)                       # contract check before the write
-    with conn:
-        conn.execute(
-            "INSERT INTO jobs(job_id, workspace_id, workflow_id, chat_id, state,"
-            " active_attempt_id, original_request, task_type, created_at, updated_at,"
-            " skill_id, output_format, doc_workflow, reuse_sources_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (job_id, workspace_id, row["workflow_id"], chat_id, "created", None,
-             request, task_type, stamp, stamp, skill_id, output_format,
-             doc_workflow, json.dumps(reuse_source_ids or [])),
-        )
+    conn.execute(
+        "INSERT INTO jobs(job_id, workspace_id, workflow_id, chat_id, state,"
+        " active_attempt_id, original_request, task_type, created_at, updated_at,"
+        " skill_id, output_format, doc_workflow, reuse_sources_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (job_id, workspace_id, row["workflow_id"], chat_id, "created", None,
+         request, task_type, stamp, stamp, skill_id, output_format,
+         doc_workflow, json.dumps(reuse_source_ids or [])),
+    )
     return job_id
 
 
+create_job = _committing(_create_job)
+
+
+@serialized
+def accept_reply(conn, *, node_id, draft_id, draft_text, **job):
+    """Commit the complete user turn and its receipt before launch."""
+    with conn:
+        job_id = _create_job(conn, **job)
+        chat_id = job["chat_id"]
+        message_id = _add_message(conn, chat_id, "user", job["request"], job_id)
+        files = _bind_attachments(conn, draft_id, chat_id, message_id)
+        if draft_text is not None:
+            conn.execute("DELETE FROM drafts WHERE chat_id=? AND text=?", (draft_id, draft_text))
+        event = _append_event(conn, job_id=job_id, attempt_id=None, node_id=node_id,
+                              data={"kind": "job.state", "previous": None, "current": "created"})
+    return {"job_id": job_id, "chat_id": chat_id, "message_id": message_id,
+            "attachment_ids": [f["attachment_id"] for f in files]}, event
+
+
+@serialized
+def fail_launch(conn, job_id, node_id):
+    with conn:
+        _set_job_state(conn, job_id, "failed")
+        return _append_event(conn, job_id=job_id, attempt_id=None, node_id=node_id,
+                             data={"kind": "job.state", "previous": "created", "current": "failed"})
+
+
+@serialized
 def latest_completed_answer(conn, chat_id: str, *, before_job_id: str | None = None):
     """The most recent assistant reply in this chat that actually finished.
 
@@ -2856,15 +2983,16 @@ def latest_completed_answer(conn, chat_id: str, *, before_job_id: str | None = N
             "job_id": row["job_id"], "created_at": row["created_at"]}
 
 
-@serialized
-def set_job_state(conn, job_id: str, following: str) -> None:
+def _set_job_state(conn, job_id: str, following: str) -> None:
     row = conn.execute("SELECT * FROM jobs WHERE job_id=?", (job_id,)).fetchone()
     if row is None:
         raise KeyError(job_id)
     v1.require_transition(row["state"], following)   # contract state machine
-    with conn:
-        conn.execute("UPDATE jobs SET state=?, updated_at=? WHERE job_id=?",
-                     (following, now(), job_id))
+    conn.execute("UPDATE jobs SET state=?, updated_at=? WHERE job_id=?",
+                 (following, now(), job_id))
+
+
+set_job_state = _committing(_set_job_state)
 
 
 @serialized
@@ -2963,28 +3091,29 @@ def append_output(conn, attempt_id: str, text: str) -> None:
         )
 
 
-@serialized
-def append_event(conn, *, job_id, attempt_id, node_id, data: dict) -> dict:
-    with conn:
-        seq = conn.execute(
-            "SELECT COALESCE(MAX(sequence), 0) + 1 FROM events WHERE job_id=?",
-            (job_id,),
-        ).fetchone()[0]
-        job = conn.execute("SELECT workspace_id FROM jobs WHERE job_id=?",
-                           (job_id,)).fetchone()
-        event = v1.Event(
-            contract_version=v1.CONTRACT_VERSION,
-            workspace_id=job["workspace_id"], job_id=job_id, attempt_id=attempt_id,
-            event_id=new_id(), sequence=seq, producer_node_id=node_id,
-            producer="coordinator", occurred_at=now(), data=data,
-        )
-        conn.execute(
-            "INSERT INTO events(event_id, workspace_id, job_id, attempt_id, sequence,"
-            " producer_node_id, producer, occurred_at, data_json) VALUES (?,?,?,?,?,?,?,?,?)",
-            (event.event_id, event.workspace_id, job_id, attempt_id, seq, node_id,
-             "coordinator", event.occurred_at, event.data.model_dump_json()),
-        )
+def _append_event(conn, *, job_id, attempt_id, node_id, data: dict) -> dict:
+    seq = conn.execute(
+        "SELECT COALESCE(MAX(sequence), 0) + 1 FROM events WHERE job_id=?",
+        (job_id,),
+    ).fetchone()[0]
+    job = conn.execute("SELECT workspace_id FROM jobs WHERE job_id=?",
+                       (job_id,)).fetchone()
+    event = v1.Event(
+        contract_version=v1.CONTRACT_VERSION,
+        workspace_id=job["workspace_id"], job_id=job_id, attempt_id=attempt_id,
+        event_id=new_id(), sequence=seq, producer_node_id=node_id,
+        producer="coordinator", occurred_at=now(), data=data,
+    )
+    conn.execute(
+        "INSERT INTO events(event_id, workspace_id, job_id, attempt_id, sequence,"
+        " producer_node_id, producer, occurred_at, data_json) VALUES (?,?,?,?,?,?,?,?,?)",
+        (event.event_id, event.workspace_id, job_id, attempt_id, seq, node_id,
+         "coordinator", event.occurred_at, event.data.model_dump_json()),
+    )
     return json.loads(event.model_dump_json())
+
+
+append_event = _committing(_append_event)
 
 
 # --------------------------------------------------------------------------
@@ -3015,6 +3144,7 @@ def record_relationship(conn, *, relationship_id, workspace_id, node_id,
     return relationship_id
 
 
+@serialized
 def active_relationship(conn, workspace_id: str) -> dict | None:
     """The paired worker for this workspace, or None.
 
@@ -3028,6 +3158,7 @@ def active_relationship(conn, workspace_id: str) -> dict | None:
     return dict(row) if row else None
 
 
+@serialized
 def get_relationship(conn, relationship_id: str, workspace_id: str) -> dict | None:
     row = conn.execute(
         "SELECT * FROM relationships WHERE relationship_id=? AND workspace_id=?",
@@ -3035,6 +3166,7 @@ def get_relationship(conn, relationship_id: str, workspace_id: str) -> dict | No
     return dict(row) if row else None
 
 
+@serialized
 def list_relationships(conn, workspace_id: str) -> list[dict]:
     return [dict(row) for row in conn.execute(
         "SELECT * FROM relationships WHERE workspace_id=? ORDER BY paired_at DESC",

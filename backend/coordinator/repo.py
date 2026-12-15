@@ -86,6 +86,15 @@ EXCLUDED_SUFFIXES = frozenset({
     ".kdbx", ".ppk",
 })
 
+_DIRECTORY_KEYS = frozenset(name.casefold() for name in EXCLUDED_DIRECTORIES)
+_FILENAME_KEYS = frozenset(name.casefold() for name in EXCLUDED_FILENAMES)
+
+
+def _excluded_file(name: str) -> bool:
+    return (name.casefold() in _DIRECTORY_KEYS or name.casefold() in _FILENAME_KEYS
+            or PurePosixPath(name).suffix.casefold() in EXCLUDED_SUFFIXES)
+
+
 # Roots a person can select by accident and never means as a project. The
 # Windows names are the same idea in that platform's spelling; a drive root is
 # caught separately by the anchor comparison, which needs no list.
@@ -271,10 +280,10 @@ def normalise_relative(raw) -> str:
             raise RepositoryError("traversal", "That path tries to leave the connected folder.")
         if len(part) > MAX_COMPONENT_LENGTH:
             raise RepositoryError("bad_path", "One folder or file name is too long.")
-        if part in EXCLUDED_DIRECTORIES:
+        if part.casefold() in _DIRECTORY_KEYS:
             raise RepositoryError("excluded", f"{part} is not available to Refinix.")
     name = parts[-1]
-    if name in EXCLUDED_FILENAMES or PurePosixPath(name).suffix.lower() in EXCLUDED_SUFFIXES:
+    if _excluded_file(name):
         raise RepositoryError("excluded", f"{name} is not available to Refinix.")
     return "/".join(parts)
 
@@ -552,7 +561,7 @@ def list_text_files(root: Path, *, limit: int = MAX_LIST_ENTRIES) -> list[dict]:
             if stat.S_ISLNK(info.st_mode):
                 continue
             if stat.S_ISDIR(info.st_mode):
-                if name in EXCLUDED_DIRECTORIES:
+                if name.casefold() in _DIRECTORY_KEYS:
                     continue
                 flags = (os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
                          | getattr(os, "O_NOFOLLOW", 0)
@@ -568,7 +577,7 @@ def list_text_files(root: Path, *, limit: int = MAX_LIST_ENTRIES) -> list[dict]:
                 continue
             if not stat.S_ISREG(info.st_mode):
                 continue
-            if name in EXCLUDED_FILENAMES or PurePosixPath(name).suffix.lower() in EXCLUDED_SUFFIXES:
+            if _excluded_file(name):
                 continue
             if info.st_size > MAX_FILE_BYTES or info.st_nlink > 1:
                 continue
@@ -605,7 +614,7 @@ def _windows_list(root: Path, *, limit: int) -> list[dict]:
             if entry.is_reparse_point:
                 continue
             if entry.is_directory:
-                if name in EXCLUDED_DIRECTORIES:
+                if name.casefold() in _DIRECTORY_KEYS:
                     continue
                 try:
                     with folder.child(name) as inner:
@@ -613,8 +622,7 @@ def _windows_list(root: Path, *, limit: int) -> list[dict]:
                 except (winfs.WindowsError_, OSError):
                     continue
                 continue
-            if name in EXCLUDED_FILENAMES \
-                    or PurePosixPath(name).suffix.lower() in EXCLUDED_SUFFIXES:
+            if _excluded_file(name):
                 continue
             if entry.size > MAX_FILE_BYTES or entry.links > 1:
                 continue

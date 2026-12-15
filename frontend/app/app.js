@@ -1329,10 +1329,13 @@ function removeReused(record) {
 
 async function removeStaged(record) {
   try {
-    await api('/v1/attachment/delete', {
+    const removal = await api('/v1/attachment/delete', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ attachment_id: record.attachment_id }),
     });
+    if (removal?.pending_file_cleanup) {
+      notice('Some stored files could not be removed. Refinix will retry at startup.', 'warn');
+    }
   } catch (err) {
     notice('That file could not be removed.', 'error', err.message);
     return;
@@ -1607,10 +1610,13 @@ async function deleteChat(chat) {
       'Delete chat');
     if (!yes) return;
     try {
-      await api('/v1/chat/delete', {
+      const removal = await api('/v1/chat/delete', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chat_id: chat.chat_id }),
       });
+      if (removal?.pending_file_cleanup) {
+        notice('Some stored files could not be removed. Refinix will retry at startup.', 'warn');
+      }
     } catch (err) {
       notice('Could not delete the chat.', 'error', err.message);
       return;
@@ -2570,16 +2576,23 @@ async function undoProposal(proposalId) {
 async function refreshOpenFile() {
   if (!openFile) return;
   const { repo_id: repoId, path } = openFile;
+  const generation = codeGeneration;
+  const conversation = codeConversation;
+  const token = ++viewerToken;
+  const current = () => viewerToken === token && generation === codeGeneration
+    && conversation === codeConversation && openFile?.repo_id === repoId
+    && openFile.path === path;
   try {
     const file = await api(`/v1/code/view?repo_id=${encodeURIComponent(repoId)}`
                            + `&path=${encodeURIComponent(path)}`
                            + `&conversation_id=${encodeURIComponent(codeConversation)}`);
-    if (!openFile || openFile.path !== path) return;
+    if (!current() || file.path !== path || file.repo_id !== repoId) return;
     if (file.lines) {
       openFile = { repo_id: repoId, ...file };
       paintFile(file.lines);
     }
   } catch (err) {
+    if (!current()) return;
     // Keep the last known content and say so. An empty viewer would read as
     // "the file is gone", which is a worse lie than a stale view.
     notice('The open file could not be re-read; showing the last version '
@@ -2601,17 +2614,20 @@ function renderAudit(rows) {
     name.textContent = row.action;
     const detail = document.createElement('span');
     detail.className = 'c-detail';
-    detail.textContent = [row.detail.path, row.detail.target, row.detail.reason]
+    const legacy = row.action === 'code.apply_mode' && row.outcome === 'applied'
+      && !row.detail.operation_id;
+    detail.textContent = [row.detail.mode, row.detail.path, row.detail.target, row.detail.reason]
       .filter(Boolean).join(' — ') || row.occurred_at;
     text.append(name, detail);
     const chip = document.createElement('span');
+    const outcome = legacy ? 'legacy_selection' : row.outcome;
     chip.className = 'chip ' + ({
       applied: 'chip-enforced', approved: 'chip-enforced',
       allowed_automatically: 'chip-observed', awaiting_approval: 'chip-caution',
       denied: 'chip-fault', expired: 'chip-fault', rejected_stale: 'chip-fault',
       failed: 'chip-fault',
-    }[row.outcome] || 'chip-unknown');
-    chip.textContent = row.outcome.replace(/_/g, ' ');
+    }[outcome] || 'chip-unknown');
+    chip.textContent = outcome.replace(/_/g, ' ');
     li.append(text, chip);
     list.append(li);
   }
@@ -6262,6 +6278,7 @@ function closeViewer(persist = true) {
 
 async function openFileInViewer(repoId, path, approvalId) {
   const token = ++viewerToken;
+  openFile = null;
   const generation = codeGeneration;
   const tabs = $('viewer-tabs');
   const crumb = $('viewer-crumb');

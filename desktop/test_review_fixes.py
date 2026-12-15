@@ -229,6 +229,20 @@ lock.release()
             self.assertTrue(destroyed.wait(2))
             self.assertTrue(app.on_closing())
 
+    def test_quit_waits_for_a_claimed_write_even_without_an_active_job(self):
+        app = shell.DesktopApp()
+        coordinator = Mock(quitting=threading.Event())
+        coordinator.active_jobs.return_value = []
+        coordinator.writers.wait_idle.side_effect = [["a change"], []]
+        app.startup = SimpleNamespace(coordinator=coordinator)
+        with patch.object(app, "shutdown") as shutdown:
+            self.assertFalse(app.on_closing())
+            shutdown.assert_not_called()
+            self.assertFalse(coordinator.quitting.is_set())
+            self.assertTrue(app.on_closing())
+            shutdown.assert_called_once()
+            self.assertTrue(coordinator.quitting.is_set())
+
     def test_reused_coordinator_is_queried_confirmed_and_cancelled_but_not_shutdown(self):
         app = shell.DesktopApp()
         app.window = Mock()

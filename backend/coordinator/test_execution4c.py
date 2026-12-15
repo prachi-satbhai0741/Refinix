@@ -242,6 +242,99 @@ class TestLocalValidationTruth(Base):
         self.assertEqual(self.disk(), ORIGINAL)
 
 
+class TestActionIdentity(Base):
+    def test_backup_failure_never_reports_applied(self):
+        proposal = self.propose_local()
+        with patch.object(db, "record_backup", side_effect=db.BackupError("full")), \
+                self.assertRaises(CodeError):
+            self.c.code.apply(self.repo_id, proposal["proposal_id"])
+        rows = db.recent_audit(self.c.conn, self.c.workspace_id, self.repo_id)
+        self.assertFalse(any(r["action"] == "code.apply_mode" and r["outcome"] == "applied"
+                             for r in rows))
+
+    def test_selection_waits_for_approval_and_completion(self):
+        self.set_mode("partial")
+        proposal = self.propose_local()
+
+        def modes():
+            return [row for row in db.recent_audit(self.c.conn, self.c.workspace_id, self.repo_id)
+                    if row["action"] == "code.apply_mode"]
+
+        with self.assertRaises(code_service.ApprovalNeeded) as caught:
+            self.c.code.apply(self.repo_id, proposal["proposal_id"])
+        self.assertEqual([row["outcome"] for row in modes()], ["selected"])
+        approval = caught.exception.approval
+        self.c.code.decide(approval["approval_id"], True, approval["conversation_id"])
+        result = self.c.code.apply(self.repo_id, proposal["proposal_id"], approval["approval_id"])
+        self.c.code.resume_writes()
+        applied = [r for r in modes() if r["outcome"] == "applied"]
+        self.assertEqual([r["detail"]["operation_id"] for r in applied], [result["operation_id"]])
+
+    def test_interrupted_backup_keeps_authority_and_undo(self):
+        proposal = self.propose_local()
+        with patch.object(db, "record_backup", side_effect=RuntimeError("stopped")), \
+                self.assertRaisesRegex(RuntimeError, "stopped"):
+            self.c.code.apply(self.repo_id, proposal["proposal_id"])
+        self.assertEqual(self.disk(), ORIGINAL)
+        self.assertEqual(self.c.code.resume_writes()[0]["state"], "applied")
+        self.assertEqual(self.disk(), REPAIRED)
+        self.assertTrue(self.c.code.undo(self.repo_id, proposal["proposal_id"])["complete"])
+        self.assertEqual(self.disk(), ORIGINAL)
+
+    def test_interrupted_replace_recovers_once_and_can_be_undone(self):
+        proposal = self.propose_local()
+        replace = repo.replace_text_file
+
+        def interrupted(*args, **kwargs):
+            replace(*args, **kwargs)
+            raise RuntimeError("interrupted")
+
+        with patch.object(repo, "replace_text_file", side_effect=interrupted), \
+                self.assertRaisesRegex(RuntimeError, "interrupted"):
+            self.c.code.apply(self.repo_id, proposal["proposal_id"])
+        self.c.conn.close()
+        recovered = Coordinator(self.state)
+        self.addCleanup(recovered.conn.close)
+        self.assertEqual(recovered.resumed_writes[0]["state"], "applied")
+        self.assertEqual(recovered.code.resume_writes(), [])
+        rows = db.recent_audit(recovered.conn, recovered.workspace_id, self.repo_id)
+        self.assertEqual(sum(r["action"] == "code.apply_mode" and r["outcome"] == "applied"
+                             for r in rows), 1)
+        self.assertTrue(recovered.code.undo(self.repo_id, proposal["proposal_id"])["complete"])
+        self.assertEqual(self.disk(), ORIGINAL)
+
+    def test_http_view_preserves_the_listed_name(self):
+        from urllib.parse import urlencode
+        from backend.coordinator.server import Handler
+
+        (self.project / " notes.md").write_bytes(b"other")
+        (self.project / ".EnV").write_bytes(b"excluded")
+        names = {item["path"] for item in repo.list_text_files(self.project)}
+        self.assertNotIn(".EnV", names)
+        handler = Handler.__new__(Handler)
+        handler.coordinator = self.c
+        for name, expected in (("notes.md", "# notes"), (" notes.md", "other")):
+            self.assertIn(name, names)
+            handler.path = "/v1/code/view?" + urlencode({
+                "repo_id": self.repo_id, "path": name,
+                "conversation_id": self.c.code.conversation()})
+            with patch.object(handler, "_local_request"), patch.object(handler, "_json") as reply:
+                handler.do_GET()
+            result = reply.call_args.args[0]
+            self.assertEqual((result["path"], result["lines"]), (name, [expected]))
+
+    def test_stop_reaches_proposal(self):
+        def stop(messages, cancel, *args, **kwargs):
+            job = self.c.conn.execute("SELECT job_id FROM jobs WHERE state='running'").fetchone()
+            self.c.request_cancel(job["job_id"])
+            self.assertTrue(cancel.is_set())
+            raise CodeError("cancelled", "stopped", 409)
+
+        with patch.object(self.c.code, "_ask_model", side_effect=stop), self.assertRaises(CodeError):
+            self.c.code.propose(self.repo_id, "fix", ["limits.py"], execution_target=TARGET_LOCAL)
+        self.assertEqual(self.c.conn.execute("SELECT state FROM jobs").fetchone()[0], "cancelled")
+
+
 class TestBackupsBeforeAnyWrite(Base):
     def test_every_backup_exists_before_the_first_file_is_replaced(self):
         seen = {}
@@ -371,6 +464,9 @@ class TestApplyingLocally(Base):
                                needed.approval["conversation_id"])
         self.assertEqual(self.disk(), ORIGINAL)
         self.assertEqual(list(db.backups_root(self.state).glob("*.bak")), [])
+        audit = db.recent_audit(self.c.conn, self.c.workspace_id, self.repo_id)
+        self.assertFalse(any(row["action"] == "code.apply_mode" and row["outcome"] == "applied"
+                             for row in audit))
 
     def test_reject_marks_the_proposal_and_blocks_apply(self):
         conversation = self.c.code.new_conversation("Reject this", self.repo_id)

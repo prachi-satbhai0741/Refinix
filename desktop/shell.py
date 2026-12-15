@@ -898,6 +898,9 @@ class DesktopApp:
                 f"{'it' if count == 1 else 'them'} as stopped.")
             if not confirmed:
                 return False
+        owned = self.startup.coordinator if self.startup else None
+        if owned is not None:
+            owned.quitting.set()
         try:
             if running:
                 self._cancel_jobs(running)
@@ -906,7 +909,13 @@ class DesktopApp:
                     time.sleep(0.05)
                 if self.active_jobs():
                     raise RuntimeError("The request is still stopping. Please try quitting again shortly.")
+            # Approved writes can still be backing up or replacing files
+            # after the proposal job completed. Let the recorded write finish.
+            if owned is not None and owned.writers.wait_idle(3):
+                raise RuntimeError("A change is still being saved. Try quitting again shortly.")
         except Exception as exc:
+            if owned is not None:
+                owned.quitting.clear()
             if self.window is not None:
                 self.window.create_confirmation_dialog("Could not stop running work", str(exc))
             return False

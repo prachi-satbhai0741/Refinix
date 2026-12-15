@@ -154,6 +154,12 @@ class RequestError(ValueError):
         self.status = status
 
 
+class LaunchError(RequestError):
+    def __init__(self, receipt):
+        super().__init__("The request was saved, but the reply could not start.", 503)
+        self.receipt = receipt
+
+
 class Hub:
     """Fan-out of coordinator events to connected SSE readers."""
 
@@ -298,6 +304,7 @@ class Coordinator:
         # Set while an update is being installed: data-changing requests are
         # refused, and the install waits for `writers`, then `requests`, to end.
         self.installing = threading.Event()
+        self.quitting = threading.Event()
         self.writers = Activity()
         self.requests = Activity()
         self.closed = False
@@ -309,6 +316,7 @@ class Coordinator:
         # The Code surface's backend. Every repository operation goes through
         # its single policy gate; no HTTP handler evaluates an access mode.
         self.code = code_service.CodeService(self)
+        db.retry_cleanup(self.conn, self.attachments_root, db.artifacts_root(state_path))
         self.repaired = db.reconcile_on_start(self.conn, self.node_id)
         # AF-013. An approved write that a stop interrupted is finished here,
         # before anything else runs. Recovery compares each file against its
@@ -1484,13 +1492,17 @@ class Coordinator:
 
     @db.serialized
     def request_cancel(self, job_id: str):
-        row = self.conn.execute("SELECT state FROM jobs WHERE job_id=?", (job_id,)).fetchone()
+        row = self.conn.execute("SELECT state, task_type FROM jobs WHERE job_id=?", (job_id,)).fetchone()
         if not row:
             raise RequestError("unknown job", 404)
         if row["state"] in v1.TERMINAL_JOB_STATES or row["state"] == "interrupted":
             raise RequestError("job has already stopped", 409)
-        with self._cancel_lock:
-            self._cancelled.add(job_id)
+        if row["task_type"] == "code":
+            if not self.code.cancel_job(job_id):
+                raise RequestError("This Code step is no longer cancellable.", 409)
+        else:
+            with self._cancel_lock:
+                self._cancelled.add(job_id)
 
     def is_cancelled(self, job_id: str) -> bool:
         with self._cancel_lock:
@@ -1501,10 +1513,52 @@ class Coordinator:
                                 node_id=self.node_id, data=data)
         self.hub.publish(event)
 
-    @db.serialized
     def submit(self, chat_id: str, text: str, draft_id: str | None = None,
                skill_id: str | None = None, output_format: str | None = None,
-               doc_workflow: str | None = None, reuse_source_ids=None) -> str:
+               doc_workflow: str | None = None, reuse_source_ids=None, *,
+               draft_text=None, return_receipt=False) -> str | dict:
+        # Cover admission and the scheduling gap as well as the runner.
+        hold = self.writers.hold("a running reply")
+        hold.__enter__()
+        try:
+            if self.quitting.is_set() or self.installing.is_set():
+                raise RequestError("Refinix is closing or installing an update.", 409)
+            # Runtime and native PDF probes may block. Keep them outside db.LOCK.
+            capabilities = self.capabilities() if skill_id is not None else ()
+            if output_format == docflow.FORMAT_PDF and not pdfgen.available():
+                raise RequestError(pdfgen.probe()["detail"], 409)
+            receipt, event = self._accept_reply(
+                chat_id, text, draft_id, skill_id, output_format, doc_workflow,
+                reuse_source_ids, draft_text, capabilities)
+        except BaseException:
+            hold.__exit__(None, None, None)
+            raise
+        job_id = receipt["job_id"]
+
+        def run():
+            try:
+                self._run(job_id, chat_id, skill_id)
+            finally:
+                hold.__exit__(None, None, None)
+
+        thread = None
+        try:
+            self.hub.publish(event)
+            thread = threading.Thread(target=run, daemon=True)
+            thread.start()
+        except Exception as exc:
+            if thread is None or thread.ident is None:
+                try:
+                    self.hub.publish(db.fail_launch(self.conn, job_id, self.node_id))
+                finally:
+                    hold.__exit__(None, None, None)
+                raise LaunchError(receipt) from exc
+            # An already-started thread owns the job. Never launch a second one.
+        return receipt if return_receipt else job_id
+
+    @db.serialized
+    def _accept_reply(self, chat_id, text, draft_id, skill_id, output_format,
+                      doc_workflow, reuse_source_ids, draft_text, capabilities):
         """Persist the job before any work starts, so a crash leaves a record."""
         if not self.conn.execute("SELECT 1 FROM chats WHERE chat_id=? AND workspace_id=?",
                                  (chat_id, self.workspace_id)).fetchone():
@@ -1526,7 +1580,7 @@ class Coordinator:
         # job, so a reopened conversation and an export both say which
         # capability read which files. It is not UI-only state.
         if skill_id is not None:
-            known = {row["id"]: row for row in self.capabilities()}
+            known = {row["id"]: row for row in capabilities}
             row = known.get(skill_id)
             if row is None or row.get("kind") not in ("document",):
                 raise RequestError("that skill is not available on this computer", 400)
@@ -1551,8 +1605,6 @@ class Coordinator:
             raise RequestError("that output format does not exist", 400)
         if doc_workflow is not None and doc_workflow not in docflow.DOC_WORKFLOWS:
             raise RequestError("that document workflow does not exist", 400)
-        if output_format == docflow.FORMAT_PDF and not pdfgen.available():
-            raise RequestError(pdfgen.probe()["detail"], 409)
         scope = ("documents.generate" if skill_id in docflow.DOCUMENT_SKILLS
                  else "chat")
         if skill_id != docflow.SEARCH_SKILL and not conversion_request:
@@ -1575,23 +1627,11 @@ class Coordinator:
         if reuse_source_ids and len(reuse_source_ids) + len(db.list_attachments(
                 self.conn, chat_id=draft_id or chat_id)) > docflow.MAX_SOURCES:
             raise RequestError(f"Select at most {docflow.MAX_SOURCES} sources per request")
-        job_id = db.create_job(self.conn, workspace_id=self.workspace_id,
-                               chat_id=chat_id, request=text, skill_id=skill_id,
-                               output_format=output_format,
-                               doc_workflow=doc_workflow, reuse_source_ids=reuse_source_ids)
-        message_id = db.add_message(self.conn, chat_id, "user", text, job_id=job_id)
-        # The selection travels with the request it was made for. The local
-        # run reads only files bound to this exact message.
-        db.bind_attachments(self.conn, draft_id or chat_id, chat_id, message_id)
-        self._emit(job_id, None, {"kind": "job.state", "previous": None,
-                                  "current": "created"})
-        threading.Thread(target=self._run_held, args=(job_id, chat_id, skill_id),
-                         daemon=True).start()
-        return job_id
-
-    def _run_held(self, job_id: str, chat_id: str, skill_id: str | None = None):
-        with self.writers.hold("a running reply"):
-            self._run(job_id, chat_id, skill_id)
+        return db.accept_reply(
+            self.conn, workspace_id=self.workspace_id, chat_id=chat_id, request=text,
+            node_id=self.node_id, draft_id=draft_id or chat_id, draft_text=draft_text,
+            skill_id=skill_id, output_format=output_format, doc_workflow=doc_workflow,
+            reuse_source_ids=reuse_source_ids)
 
     # -- update installation -------------------------------------------------
     def begin_install(self) -> None:
@@ -3997,6 +4037,7 @@ class Coordinator:
                    if runtime.managed_engine() is not None else [])
         return {
             "product": {"name": "Refinix", "surface": "local"},
+            "pending_file_cleanup": db.pending_cleanup(self.conn),
             "build": build_info.describe(),
             # Which data folder and process this is, so a packaged smoke check
             # can prove it ran on scratch data (loopback only, like all status).
@@ -4194,6 +4235,13 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(value, str) or not value.strip() or len(value) > maximum:
             raise RequestError(f"{key} must be nonempty text of at most {maximum} characters")
         return value.strip()
+
+    @staticmethod
+    def _file_path(payload):
+        path = payload.get("path")
+        if not isinstance(path, str) or not path.strip() or len(path) > 1024:
+            raise RequestError("invalid file path")
+        return path
 
     def _export(self, c, query):
         """A download the user explicitly asked for, of saved history only."""
@@ -4395,7 +4443,7 @@ class Handler(BaseHTTPRequestHandler):
                 # go back. The browser never learns where the folder is.
                 self._code(lambda: c.code.view(
                     self._text(_as_payload(query), "repo_id", 36),
-                    self._text(_as_payload(query), "path", 1024),
+                    self._file_path(_as_payload(query)),
                     (query.get("approval_id") or [None])[0],
                     self._text(_as_payload(query), "conversation_id", 36)))
             elif route == "/v1/code/conversations":
@@ -4454,23 +4502,26 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         c = self.coordinator
         route = urlparse(self.path).path
-        with _held(c, "requests", "a request"):
+        # Count before checking admission so a drain cannot miss an
+        # already admitted request that has yet to reach its first write.
+        with _held(c, "requests", "a request"), _held(c, "writers", f"a change ({route})"):
             installing = getattr(c, "installing", None)
-            if installing is not None and installing.is_set() \
-                    and route not in INSTALL_ALLOWED_POSTS:
-                # The body is not read, so this connection cannot carry another
-                # request: its unread bytes would be parsed as one.
+            quitting = getattr(c, "quitting", None)
+            closing = quitting is not None and quitting.is_set()
+            if closing or (installing is not None and installing.is_set()
+                           and route not in INSTALL_ALLOWED_POSTS):
+                # The unread body makes this connection unsuitable for reuse.
                 self.close_connection = True
                 try:
                     self._local_request()
                 except RequestError as exc:
                     self._json({"error": str(exc)}, exc.status)
                     return
-                self._json({"error": "Refinix is installing an update, so this change "
-                                     "was not made.", "code": "installing"}, 409)
+                self._json({"error": "Refinix is closing." if closing else
+                            "Refinix is installing an update, so this change was not made.",
+                            "code": "closing" if closing else "installing"}, 409)
                 return
-            with _held(c, "writers", f"a change ({route})"):
-                self._post()
+            self._post()
 
     def _post(self):
         route = urlparse(self.path).path
@@ -4508,13 +4559,12 @@ class Handler(BaseHTTPRequestHandler):
                         not isinstance(doc_workflow, str)
                         or doc_workflow not in docflow.DOC_WORKFLOWS):
                     raise RequestError("invalid document workflow")
-                job_id = c.submit(chat_id, text, draft_id=draft_id,
-                                  skill_id=skill_id, output_format=output_format,
-                                  doc_workflow=doc_workflow,
-                                  reuse_source_ids=payload.get("reuse_source_ids"))
-                # Clear only the version that was sent; newer typing survives.
-                db.clear_draft_if_matches(c.conn, draft_id, draft_text)
-                self._json({"job_id": job_id}, 202)
+                receipt = c.submit(
+                    chat_id, text, draft_id=draft_id, skill_id=skill_id,
+                    output_format=output_format, doc_workflow=doc_workflow,
+                    reuse_source_ids=payload.get("reuse_source_ids"),
+                    draft_text=draft_text, return_receipt=True)
+                self._json(receipt, 202)
             elif route == "/v1/chat/rename":
                 chat_id = self._text(payload, "chat_id", 36)
                 title = db.rename_chat(c.conn, chat_id, payload.get("title", ""))
@@ -4528,7 +4578,7 @@ class Handler(BaseHTTPRequestHandler):
                 chat_id = self._text(payload, "chat_id", 36)
                 db.delete_chat(c.conn, chat_id, c.attachments_root,
                                db.artifacts_root(c.state_path))
-                self._json({"deleted": chat_id})
+                self._json({"deleted": chat_id, "pending_file_cleanup": db.pending_cleanup(c.conn)})
             elif route == "/v1/context":
                 chat_id = payload.get("chat_id") or None
                 if chat_id is not None:
@@ -4546,7 +4596,8 @@ class Handler(BaseHTTPRequestHandler):
             elif route == "/v1/attachment/delete":
                 db.delete_attachment(c.conn, c.attachments_root,
                                      self._text(payload, "attachment_id", 36))
-                self._json({"removed": payload["attachment_id"]})
+                self._json({"removed": payload["attachment_id"],
+                            "pending_file_cleanup": db.pending_cleanup(c.conn)})
             elif route == "/v1/desktop/focus":
                 # A second launch asks the copy already running to come forward.
                 c.focus_requested.set()
@@ -4726,6 +4777,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": str(exc)}, 422)
         except code_service.CodeError as exc:
             self._json({"error": str(exc), "code": exc.code}, exc.status)
+        except LaunchError as exc:
+            self.close_connection = True
+            self._json({"error": str(exc), "state": "failed", **exc.receipt}, exc.status)
         except RequestError as exc:
             self.close_connection = True
             self._json({"error": str(exc)}, exc.status)

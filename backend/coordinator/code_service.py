@@ -115,6 +115,8 @@ def stored_target(proposal: dict | None) -> str:
 class CodeService:
     def __init__(self, coordinator):
         self.c = coordinator
+        # Protected by db.LOCK so a job cannot be observed before registration.
+        self._job_cancels: dict[str, threading.Event] = {}
         self._cancels: dict[str, threading.Event] = {}
         self._mutating: set[str] = set()
         self._lock = threading.Lock()
@@ -689,7 +691,7 @@ class CodeService:
                 # conversation, exactly as the remote path does. Without this
                 # the conversation id was accepted and dropped, so New and
                 # History were controls over nothing.
-                job_id = self._code_job(request, conversation_id)
+                job_id = self._code_job(request, conversation_id, cancel)
                 attempt_id = db.create_attempt(
                     self.conn, job_id=job_id, node_id=self.c.node_id,
                     route_reason=route.reason, model=route.model)
@@ -724,6 +726,8 @@ class CodeService:
                         attempt_id=attempt_id,
                         stage="repair_generation")
                     parsed = codeflow.parse_proposal(retry, selection)
+                if cancel.is_set():
+                    raise CodeError("cancelled", "The proposal was stopped.", 409)
         except codeflow.PackageError as exc:
             self._fail_code_job(job_id, attempt_id, exc.code, str(exc))
             db.record_audit(self.conn, workspace_id=self.workspace_id, repo_id=repo_id,
@@ -755,6 +759,7 @@ class CodeService:
             raise
         finally:
             self.c.ledger.release(f"code-{repo_id}")
+            self._forget_cancel(cancel)
             with self._lock:
                 if self._cancels.get(repo_id) is cancel:
                     self._cancels.pop(repo_id)
@@ -810,7 +815,7 @@ class CodeService:
         this side is the only one that knows where the project actually is —
         the worker never receives an absolute path.
         """
-        job_id = self._code_job(request, conversation_id)
+        job_id = self._code_job(request, conversation_id, cancel)
         step = self._remote_step(
             job_id=job_id, route=route, request=request,
             package=lambda attempt_id: codeflow.build_package(
@@ -825,7 +830,23 @@ class CodeService:
 
     # -- AF-010/AF-011 remote code ----------------------------------------
 
-    def _code_job(self, request: str, conversation_id: str | None = None) -> str:
+    @db.serialized
+    def cancel_job(self, job_id: str) -> bool:
+        event = self._job_cancels.get(job_id)
+        if event is None:
+            return False
+        event.set()
+        return True
+
+    @db.serialized
+    def _forget_cancel(self, event):
+        for job_id, active in list(self._job_cancels.items()):
+            if active is event:
+                del self._job_cancels[job_id]
+
+    @db.serialized
+    def _code_job(self, request: str, conversation_id: str | None = None,
+                  cancel: threading.Event | None = None) -> str:
         """One persisted job for a Code request, created BEFORE any dispatch.
 
         The job belongs to exactly one Code conversation. Isolation between
@@ -834,10 +855,13 @@ class CodeService:
         it. With no conversation named, the workspace conversation is used, so
         history recorded before conversations existed still resolves.
         """
-        return db.create_job(
+        job_id = db.create_job(
             self.conn, workspace_id=self.workspace_id,
             chat_id=self.conversation(conversation_id),
             request=request, task_type="code")
+        if cancel is not None:
+            self._job_cancels[job_id] = cancel
+        return job_id
 
     def conversation(self, conversation_id: str | None = None) -> str:
         """Resolve a Code conversation id, refusing one that is not Code.
@@ -1099,9 +1123,8 @@ class CodeService:
                               plan_text.encode("utf-8")).hexdigest(),
                           "bytes": len(plan_text.encode("utf-8"))})
 
-        job_id = self._code_job(
-            f"validate {proposal_id}", conversation_id)
         cancel = threading.Event()
+        job_id = self._code_job(f"validate {proposal_id}", conversation_id, cancel)
         try:
             step = self._remote_step(
                 job_id=job_id, route=route, request=f"validate {proposal_id}",
@@ -1111,6 +1134,8 @@ class CodeService:
                 capability="code.validate", cancel=cancel)
         except codeflow.PackageError as exc:
             raise CodeError(exc.code, str(exc), 422) from exc
+        finally:
+            self._forget_cancel(cancel)
         try:
             result = json.loads(step["text"])
         except ValueError as exc:
@@ -1273,8 +1298,9 @@ class CodeService:
                 raise CodeError("busy", "Wait for this project's current step to finish "
                                         "or stop it.", 409)
             self._cancels[repo_id] = cancel
-        job_id = self._code_job(f"validate {proposal['proposal_id']} locally", conversation_id)
         try:
+            job_id = self._code_job(f"validate {proposal['proposal_id']} locally",
+                                    conversation_id, cancel)
             for state in ("context_preparing", "queued", "routing", "running"):
                 db.set_job_state(self.conn, job_id, state)
             try:
@@ -1283,10 +1309,11 @@ class CodeService:
                 db.set_job_state(self.conn, job_id, "failed")
                 raise CodeError(exc.code, str(exc), 503) from exc
         finally:
+            self._forget_cancel(cancel)
             with self._lock:
                 if self._cancels.get(repo_id) is cancel:
                     self._cancels.pop(repo_id)
-        ok = sandbox_local.passed(report)
+        ok = not cancel.is_set() and sandbox_local.passed(report)
         observed = bool(report.get("ran"))
         binding = self._local_binding(proposal)
         result = {"observed": observed, "job_state": "succeeded" if ok else "failed",
@@ -1311,8 +1338,9 @@ class CodeService:
             f"{report.get('refused')} check failed" if report.get("refused")
             else f"exit status {report.get('exit_status')}, "
                  f"{report.get('tests_run') or 0} test(s) ran"))
-        db.set_job_state(self.conn, job_id, "validating" if observed else "failed")
-        if observed:
+        db.set_job_state(self.conn, job_id, "cancelled" if cancel.is_set() else
+                         "validating" if observed else "failed")
+        if observed and not cancel.is_set():
             db.set_job_state(self.conn, job_id, "completed")
         record = db.record_validation(
             self.conn, workspace_id=self.workspace_id, proposal_id=proposal["proposal_id"],
@@ -1499,14 +1527,15 @@ class CodeService:
             mode = self._local_apply_mode(proposal, mode)
         paths = [e["path"] for e in proposal["edits"]]
         contents = db.proposal_edit_contents(self.conn, proposal_id)
+        selection_id = None
         if target != TARGET_DISTRIBUTED:
-            db.record_audit(self.conn, workspace_id=self.workspace_id, repo_id=repo_id,
-                            action="code.apply_mode", outcome="applied",
-                            conversation_id=conversation_id,
-                            detail={"proposal_id": proposal_id, "mode": mode,
-                                    "validation": (db.latest_validation(
-                                        self.conn, proposal_id, self.workspace_id)
-                                        or {}).get("validation_id")})
+            validation = db.latest_validation(self.conn, proposal_id, self.workspace_id)
+            selection_id = db.record_audit(
+                self.conn, workspace_id=self.workspace_id, repo_id=repo_id,
+                action="code.apply_mode", outcome="selected",
+                conversation_id=conversation_id,
+                detail={"proposal_id": proposal_id, "mode": mode,
+                        "validation": (validation or {}).get("validation_id")})
         plan = [{"path": edit["path"], "edit_id": edit["edit_id"],
                  "base_sha256": edit["base_sha256"],
                  "after_sha256": edit["after_sha256"]} for edit in contents]
@@ -1522,7 +1551,7 @@ class CodeService:
                 self.conn, given, self.workspace_id,
                 action=policy.ACTION_WRITE, action_sha256=proposal["digest"],
                 repo_id=repo_id, proposal_id=proposal_id, edits=plan,
-                conversation_id=conversation_id)
+                conversation_id=conversation_id, selection_id=selection_id)
             claimed.append(record)
             return record
 
@@ -1550,7 +1579,7 @@ class CodeService:
             operation = db.create_write_operation(
                 self.conn, workspace_id=self.workspace_id, repo_id=repo_id,
                 proposal_id=proposal_id, action=policy.ACTION_WRITE,
-                action_sha256=proposal["digest"], edits=plan)
+                action_sha256=proposal["digest"], edits=plan, selection_id=selection_id)
         return self._run_operation(operation, allowed_by=outcome,
                                    approval_id=approval_id)
 
@@ -1780,7 +1809,7 @@ class CodeService:
                     operation, proposal,
                     db.proposal_edit_contents(self.conn, proposal_id))
             except db.BackupError as exc:
-                db.set_operation_state(self.conn, operation_id, "failed", str(exc))
+                db.finish_write(self.conn, operation_id, "failed", str(exc), update_proposal=False)
                 db.record_audit(
                     self.conn, workspace_id=self.workspace_id, repo_id=repo_id,
                     action=policy.ACTION_WRITE, outcome="failed",
@@ -1883,8 +1912,7 @@ class CodeService:
         total = len(operation["files"])
         state = ("applied" if applied == total
                  else "partially_applied" if applied else "failed")
-        db.set_operation_state(self.conn, operation_id, state)
-        db.set_proposal_state(self.conn, proposal_id, state)
+        db.finish_write(self.conn, operation_id, state)
         return {"proposal_id": proposal_id, "operation_id": operation_id,
                 "state": state, "results": results, "applied": applied,
                 "total": total,
