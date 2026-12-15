@@ -20,8 +20,10 @@ Manager stays source-present until a Windows profile observes it.
 from __future__ import annotations
 
 import ctypes
+import gc
 import subprocess
 import unittest
+import weakref
 from unittest import mock
 
 from backend.coordinator import credentials
@@ -291,6 +293,31 @@ class CredentialManagerBackend(unittest.TestCase):
         store = self.store(advapi)
         store.store(ACCOUNT, SECRET)
         self.assertEqual(store.load(ACCOUNT), SECRET)
+
+    def test_record_keeps_the_blob_alive_until_the_native_write(self):
+        # Keep only a weak reference in the observer. A mock recording call
+        # arguments or return values could itself keep the allocation alive.
+        allocate = ctypes.create_string_buffer
+        buffers = []
+
+        def track(*args):
+            buffer = allocate(*args)
+            buffers.append(weakref.ref(buffer))
+            return buffer
+
+        case = self
+
+        class CollectBeforeWrite(FakeAdvapi):
+            def CredWriteW(self, reference, flags):
+                gc.collect()
+                case.assertEqual(len(buffers), 1)
+                case.assertIsNotNone(buffers[0]())
+                return super().CredWriteW(reference, flags)
+
+        api = CollectBeforeWrite()
+        with mock.patch.object(ctypes, "create_string_buffer", track):
+            self.store(api).store(ACCOUNT, SECRET)
+        self.assertEqual(list(api.entries.values()), [SECRET.encode("utf-8")])
 
     def test_probe_checks_the_logon_session_not_only_the_binding(self):
         state = self.store(FakeAdvapi()).probe()

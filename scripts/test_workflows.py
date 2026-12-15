@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import re
 import json
+import contextlib
+import io
 import importlib.metadata
 import os
 import subprocess
@@ -46,6 +48,115 @@ def jobs(text: str) -> dict[str, str]:
     return found
 
 
+class TestRegressionGates(unittest.TestCase):
+    def test_only_missing_local_windows_link_privilege_can_skip(self):
+        from fixtures import test_support
+        target = REPO / "fixtures"
+        link = target / "uncreated-link"
+        for platform, native, code, expected in (
+                ("nt", "0", 1314, unittest.SkipTest),
+                ("nt", "1", 1314, OSError),
+                ("nt", "0", 5, OSError),
+                ("posix", "0", 1314, OSError)):
+            error = OSError("fixture creation failed")
+            error.winerror = code
+            with self.subTest(platform=platform, native=native, code=code), \
+                    patch.object(test_support, "os") as host, \
+                    patch.object(Path, "symlink_to", side_effect=error):
+                host.name = platform
+                host.environ = {"REFINIX_NATIVE_WINDOWS": native}
+                with self.assertRaises(expected):
+                    test_support.fixture_symlink(link, target)
+
+    def test_skips_remain_visible_and_native_coverage_is_required(self):
+        from scripts import desktop_checks as checks
+
+        class Fixture(unittest.TestCase):
+            def test_ok(self):
+                pass
+
+            @unittest.skip("simulated missing platform")
+            def test_missing(self):
+                pass
+
+        for name, methods, expected in (
+                ("test_lifecycle", ["test_ok"], True),
+                ("test_lifecycle", ["test_missing"], False),
+                ("test_lifecycle", ["test_ok", "test_missing"], True),
+                ("test_update_windows_native", ["test_ok", "test_missing"], False)):
+            stream = io.StringIO()
+            suite = unittest.TestSuite(Fixture(m) for m in methods)
+            with self.subTest(name=name, methods=methods), \
+                    patch.object(unittest.defaultTestLoader, "loadTestsFromName", return_value=suite), \
+                    contextlib.redirect_stderr(stream), contextlib.redirect_stdout(stream):
+                self.assertEqual(checks.run_suite(name), expected)
+                if "test_missing" in methods:
+                    self.assertIn("simulated missing platform", stream.getvalue())
+                    self.assertIn("skipped 1", stream.getvalue())
+        with patch.object(unittest.defaultTestLoader, "loadTestsFromName",
+                          return_value=unittest.TestSuite()), self.assertRaises(ValueError):
+            checks.run_suite("test_review_fixes")
+
+    def test_only_same_repository_dev_can_target_main(self):
+        text = (WORKFLOWS / "pr-flow-guard.yml").read_text(encoding="utf-8")
+        self.assertIn("shell: python", text)
+        self.assertNotIn("actions/checkout", text)
+        for key, expression in {
+                "BASE_REF": "github.base_ref", "HEAD_REF": "github.head_ref",
+                "BASE_REPO_ID": "github.event.pull_request.base.repo.id",
+                "HEAD_REPO_ID": "github.event.pull_request.head.repo.id"}.items():
+            self.assertIn(key + ": $" + "{{ " + expression + " }}", text)
+        code = textwrap.dedent(text.split("        run: |\n", 1)[1])
+        valid = dict(BASE_REF="main", HEAD_REF="dev", BASE_REPO_ID="42", HEAD_REPO_ID="42")
+        for change in ({}, {"HEAD_REPO_ID": "7"}, {"HEAD_REPO_ID": ""},
+                       {"BASE_REPO_ID": "", "HEAD_REPO_ID": ""},
+                       {"HEAD_REF": "topic"}, {"BASE_REF": "dev"}):
+            with self.subTest(change=change):
+                result = subprocess.run([sys.executable, "-c", code],
+                                        env={**os.environ, **valid, **change},
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, int(bool(change)), result.stderr)
+                if change:
+                    self.assertIn("Only this repository", result.stderr)
+
+    def test_every_desktop_suite_is_assigned_and_scheduled(self):
+        from scripts import desktop_checks as checks
+        checks.inventory()
+        offline = set(checks.selection("offline"))
+        self.assertEqual(offline, {p.stem for p in checks.DESKTOP.glob("test_*.py")}
+                         - {"test_update_windows_native"})
+        self.assertIn("test_review_fixes", offline)
+        ci = jobs((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))["ci"]
+        self.assertIn("run: python -m scripts.desktop_checks offline", ci)
+        native = jobs((WORKFLOWS / "qualify.yml").read_text(encoding="utf-8"))["lane"]
+        self.assertIn('python -m scripts.desktop_checks "${{ matrix.lane }}" || status=1', native)
+        self.assertIn("python -m unittest desktop.test_deb_root", native)
+        self.assertIn("backend.coordinator.test_credentials.CredentialManagerBackend", native)
+        self.assertIn("backend.coordinator.test_ownership_admission.TestAliases", native)
+        self.assertIn("backend.coordinator.test_repo_windows.TestLiveWindowsDevice", native)
+        self.assertIn("python -m unittest -v backend.coordinator.test_app_archive || status=1", native)
+        for lane in ("macos-arm64", "windows-x64", "linux-x64"):
+            self.assertIn(f'"lane": "{lane}"', native)
+            self.assertEqual("test_update_windows_native" in checks.selection(lane),
+                             lane == "windows-x64")
+
+    def test_unassigned_or_deleted_suite_fails_the_inventory(self):
+        from scripts import desktop_checks as checks
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for path in checks.DESKTOP.glob("test_*.py"):
+                (root / path.name).touch()
+            checks.inventory(root)
+            extra = root / "test_unassigned.py"
+            extra.touch()
+            with self.assertRaisesRegex(ValueError, "test_unassigned"):
+                checks.inventory(root)
+            extra.unlink()
+            (root / "test_review_fixes.py").unlink()
+            with self.assertRaisesRegex(ValueError, "test_review_fixes"):
+                checks.inventory(root)
+
+
 class TestPins(unittest.TestCase):
     def test_every_action_is_pinned_to_a_commit(self):
         files = list(WORKFLOWS.glob("*.yml")) + list(DISTRIBUTION.glob("*.yml"))
@@ -70,8 +181,14 @@ class TestPins(unittest.TestCase):
                     self.assertNotIn("runner.", env.group(1) if env else "")
 
     def test_ubuntu_exposes_only_its_toolkit_bindings(self):
+        from fixtures.test_support import fixture_symlink
         action = (REPO / ".github/actions/refinix-python/action.yml").read_text()
         self.assertNotIn("--system-site-packages", action)
+        if os.name == "nt":
+            with tempfile.TemporaryDirectory() as probe:
+                folder = Path(probe)
+                (folder / "target").mkdir()
+                fixture_symlink(folder / "link", folder / "target", directory=True)
         code = textwrap.dedent(action.split("<<'PY'\n", 1)[1].split("\n        PY", 1)[0])
         with tempfile.TemporaryDirectory() as folder:
             system, destination = Path(folder) / "system", Path(folder) / "venv"
@@ -272,6 +389,7 @@ class TestFeedWorkflows(unittest.TestCase):
     def read(self, name):
         return (DISTRIBUTION / name).read_text(encoding="utf-8")
 
+    @unittest.skipUnless(os.name == "posix", "requires Bash and POSIX 0700/0600 permissions")
     def test_temporary_signing_keys_are_private_and_removed_on_exit(self):
         check = '''
 "$CHECK_PYTHON" - "$keys" <<'PY'

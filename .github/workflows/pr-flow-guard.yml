@@ -22,26 +22,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Enforce branch flow
+        shell: python
         env:
           BASE_REF: ${{ github.base_ref }}
           HEAD_REF: ${{ github.head_ref }}
+          BASE_REPO_ID: ${{ github.event.pull_request.base.repo.id }}
+          HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
         run: |
-          set -euo pipefail
+          import os
 
-          if [ "$HEAD_REF" != "dev" ]; then
-            message="Pull requests into 'main' may only come from 'dev'. Merge '$HEAD_REF' into 'dev' first, then open a dev -> main pull request."
-            echo "::error title=Branch flow violation::$message"
-            echo ""
-            echo "----------------------------------------------------------"
-            echo " BLOCKED: $HEAD_REF  ->  $BASE_REF"
-            echo "----------------------------------------------------------"
-            echo "$message"
-            echo ""
-            echo "Allowed flow:"
-            echo "  dev  ->  main"
-            echo ""
-            echo "See CONTRIBUTING.md for the full workflow."
-            exit 1
-          fi
-
-          echo "OK: dev -> main is the release path."
+          base = os.environ.get("BASE_REPO_ID", "")
+          if (not base or os.environ.get("HEAD_REPO_ID") != base
+                  or os.environ.get("BASE_REF") != "main"
+                  or os.environ.get("HEAD_REF") != "dev"):
+              raise SystemExit("Only this repository's dev branch may target main. See CONTRIBUTING.md.")
+          print("OK: dev -> main in the same repository.")

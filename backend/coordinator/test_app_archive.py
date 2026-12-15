@@ -50,7 +50,7 @@ class Writer:
 
 
 def write_app(path: Path, *, identity=None, bundle_id="com.refinix.desktop", extra=None,
-              root=ROOT_BYTES):
+              root=ROOT_BYTES, framework_links=True):
     w = Writer(path)
     w.folder("Refinix.app/Contents")
     w.file("Refinix.app/Contents/Info.plist", plistlib.dumps(
@@ -64,9 +64,10 @@ def write_app(path: Path, *, identity=None, bundle_id="com.refinix.desktop", ext
     # with Versions/Current -> 3.12.
     w.file("Refinix.app/Contents/Frameworks/Python.framework/Versions/3.12/Python",
            b"\xcf\xfa\xed\xfe library", 0o755)
-    w.link("Refinix.app/Contents/Frameworks/Python.framework/Versions/Current", "3.12")
-    w.link("Refinix.app/Contents/Frameworks/Python.framework/Python",
-           "Versions/Current/Python")
+    if framework_links:
+        w.link("Refinix.app/Contents/Frameworks/Python.framework/Versions/Current", "3.12")
+        w.link("Refinix.app/Contents/Frameworks/Python.framework/Python",
+               "Versions/Current/Python")
     w.file("Refinix.app/Contents/._Info.plist", b"\x00\x05\x16\x07 apple double")
     for step in extra or ():
         step(w)
@@ -130,8 +131,7 @@ class TestInspect(Base):
 
     def test_unsafe_names_duplicates_and_special_files_are_refused(self):
         cases = {
-            "unsafe_name": [lambda w: w.file("Refinix.app/../x", b"x"),
-                            lambda w: w.file("Refinix.app/Contents\\x", b"x")],
+            "unsafe_name": [lambda w: w.file("Refinix.app/../x", b"x")],
             "not_refinix": [lambda w: w.file("Other.app/x", b"x")],
             "duplicate": [lambda w: w.file("Refinix.app/Contents/info.plist", b"x")],
             "special_mode": [lambda w: w.file("Refinix.app/Contents/MacOS/su", b"x", 0o4755)],
@@ -143,12 +143,43 @@ class TestInspect(Base):
                 with self.subTest(code=code, index=index):
                     self.refused(self.app(f"{code}{index}.zip", extra=[step]), code)
 
+    def test_backslash_name_before_and_after_zipfile_decoding(self):
+        raw = "Refinix.app/Contents\\x"
+        with self.assertRaises(app_archive.ArchiveError) as caught:
+            app_archive._clean_name(raw)
+        self.assertEqual(caught.exception.code, "unsafe_name")
+
+        # ZipInfo normalizes backslashes on Windows even when writing a test
+        # archive. Supply the same on-disk bytes to both readers.
+        placeholder = "Refinix.app/Contents!x"
+        path = self.app(extra=[lambda w: w.file(placeholder)])
+        data = path.read_bytes()
+        self.assertEqual(data.count(placeholder.encode()), 2)  # header and directory
+        path.write_bytes(data.replace(placeholder.encode(), raw.encode()))
+        with zipfile.ZipFile(path) as archive:
+            member = archive.infolist()[-1]
+            self.assertEqual(member.orig_filename, raw)
+        if os.name == "nt":
+            self.assertEqual(member.filename, "Refinix.app/Contents/x")
+            # A reader may either reject the original or expose the safe name.
+            try:
+                listing = app_archive.inspect(path)
+            except app_archive.ArchiveError as exc:
+                self.assertEqual(exc.code, "unsafe_name")
+            else:
+                self.assertIn(member.filename, listing.entries)
+                self.assertNotIn(raw, listing.entries)
+        else:
+            self.assertEqual(member.filename, raw)
+            self.refused(path, "unsafe_name")
+
     def test_an_expansion_bomb_is_refused(self):
         step = lambda w: w.file("Refinix.app/Contents/zeros", b"\0" * (4 * 1024 * 1024))  # noqa: E731
         self.refused(self.app(extra=[step]), "ratio")
 
 
 class TestExtract(Base):
+    @unittest.skipUnless(os.name == "posix", "macOS bundle modes and link extraction require POSIX")
     def test_permissions_links_and_the_tree_match_the_listing(self):
         path = self.app()
         listing = app_archive.inspect(path)
@@ -164,7 +195,7 @@ class TestExtract(Base):
         self.assertFalse((app / "Contents" / "._Info.plist").exists())
 
     def test_an_extra_file_after_expansion_is_noticed(self):
-        path = self.app()
+        path = self.app(framework_links=os.name == "posix")
         listing = app_archive.inspect(path)
         app = app_archive.extract(path, listing, self.base / "out")
         (app / "Contents" / "MacOS" / "intruder").write_bytes(b"x")
@@ -180,7 +211,8 @@ class TestExtract(Base):
 
 class TestVerifyBundle(Base):
     def expand(self, **kwargs):
-        path = self.app(**kwargs)
+        # Identity, root and seal checks also apply to a plain bundle.
+        path = self.app(framework_links=os.name == "posix", **kwargs)
         return app_archive.extract(path, app_archive.inspect(path), self.base / "out")
 
     def verify(self, app, **overrides):

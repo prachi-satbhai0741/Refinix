@@ -1,0 +1,124 @@
+# Offline verification ledger
+
+Windows workspace on yug at cc5de37dd76f8fb9bf68a6365982a3f200174ad0. PowerShell, Python 3.13.2, Node v22.17.1. Commands run from checkout root. No device acceptance or package qualification. See [integration](forensic-integration.md), [persistence](forensic-persistence.md), [additional experiments](forensic-findings.md) and subsystem reports for separate runs.
+
+| Command | Passed | Failed | Skipped | Scope |
+|---|---:|---:|---:|---|
+| `node --test "frontend/app/*.cjs" \| Select-Object -Last 12` |248|0|0|Eight Node suites with VM/DOM stand-ins. No native picker, live SSE, browser layout or coordinator. |
+| `python -B -m unittest backend.coordinator.test_conversations backend.coordinator.test_context` |43|0|0|Temporary SQLite, draft isolation, search, export, history budgeting. No HTTP or model. |
+| `python -B -m unittest backend.coordinator.test_approval_note.CitationGrounding backend.coordinator.test_documents.TestPromptSafety backend.coordinator.test_documents.TestCitationResolution backend.coordinator.test_documents.TestApprovalNoteParsing backend.coordinator.test_documents.TestReadAnswerParsing` |38|0|0|Synthetic citation, prompt and parsing boundaries. No model, native renderer, factual verification or full generation. |
+
+## Fault injection and negative controls
+
+These are observations, not additional passing regressions. Commands below include stdin verbatim. No live inference or existing database. The first experiment placed a barrier inside the serialized region. It failed at the barrier and temp cleanup hit WinError 32 on the still-open synthetic SQLite file. A temporary fixture may remain in sandbox temp. No second concurrent admission demonstrated. server.py:1504 and db.py:41–45 serialize submit. Read the second experiment for corrected coverage.
+
+```powershell
+@'
+from backend.coordinator import db, docflow, server
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from threading import Barrier
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+with TemporaryDirectory() as t:
+    c=db.connect(Path(t)/'test.sqlite')
+    w=db.new_id()
+    chat=db.create_chat(c,w,'École')
+    print('R72',len(db.search(c,'école')))
+    for i in range(21):
+        a=db.request_approval(c,workspace_id=w,repo_id='repo',proposal_id=None,action='read',target='a',action_sha256=str(i),payload={},ttl_seconds=-10 if i<20 else 600)
+    print('R02',a['decision'],len(db.pending_approvals(c,w)))
+    gate=Barrier(2)
+    class Subject(server.Coordinator):
+        def __init__(self):
+            self.conn,self.workspace_id=c,w
+        def _precheck(self,*args):
+            gate.wait(5)
+        def request_task(self,*args,**kwargs): return None
+        def _emit(self,*args): pass
+        def _run_held(self,*args): pass
+    s=Subject()
+    with ThreadPoolExecutor(2) as pool:
+        print('NC01',len(set(pool.map(lambda x:s.submit(chat,x),['one','two']))),len(s.jobs(chat)))
+    c.close()
+print('R23',repr(docflow.conversion_blocks('    indented')[0].text))
+print('R70',docflow.reference_applicability_judgement('No compliance conclusion can be drawn.'))
+print('R21','latest' in docflow.general_document_messages('write',[],[dict(role='user',text=x) for x in ['x'*500,'latest']],budget=150)[-1]['content'])
+try:
+    docflow.artifact_answer(dict(title='T',summary=dict(text='X',citations=[]),findings=[],recommendations=[],unresolved=[]),dict(filename='a.pdf',byte_size=1,validation=dict(pages=1)),SimpleNamespace(skipped=[]),[])
+except KeyError as e: print('R20',e)
+'@ | python -X utf8 -B -
+```
+
+Exit 1 after R72 0 and R02 pending 0. The following rerun replaces the concurrency hypothesis with launch failure.
+
+```powershell
+@'
+from backend.coordinator import db, docflow, server
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from threading import Barrier
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+with TemporaryDirectory() as t:
+    c=db.connect(Path(t)/'test.sqlite')
+    w=db.new_id()
+    chat=db.create_chat(c,w,'École')
+    print('R72',len(db.search(c,'école')))
+    for i in range(21):
+        a=db.request_approval(c,workspace_id=w,repo_id='repo',proposal_id=None,action='read',target='a',action_sha256=str(i),payload={},ttl_seconds=-10 if i<20 else 600)
+    print('R02',a['decision'],len(db.pending_approvals(c,w)))
+    gate=Barrier(2)
+    class Subject(server.Coordinator):
+        def __init__(self):
+            self.conn,self.workspace_id=c,w
+        def _precheck(self,*args):
+            pass
+        def request_task(self,*args,**kwargs): return None
+        def _emit(self,*args): pass
+        def _run_held(self,*args): pass
+    s=Subject()
+    try:
+        with patch('threading.Thread.start',side_effect=RuntimeError('no thread')):
+            s.submit(chat,'one')
+    except RuntimeError:
+        print('NC01',s.jobs(chat)[0]['state'])
+    try: s.submit(chat,'two')
+    except server.RequestError as e: print('retry',e)
+    print('repair',len(db.reconcile_on_start(c,db.new_id())),s.jobs(chat)[0]['state'])
+    c.close()
+print('R23',repr(docflow.conversion_blocks('    indented')[0].text))
+print('R70',docflow.reference_applicability_judgement('No compliance conclusion can be drawn.'))
+print('R21','latest' in docflow.general_document_messages('write',[],[dict(role='user',text=x) for x in ['x'*500,'latest']],budget=150)[-1]['content'])
+try:
+    docflow.artifact_answer(dict(title='T',summary=dict(text='X',citations=[]),findings=[],recommendation=dict(citations=[]),unresolved=[]),dict(filename='a.pdf',byte_size=1,validation=dict(pages=1)),SimpleNamespace(skipped=[]),[])
+except KeyError as e: print('R20',e)
+source=dict(source_id='s',filename='omitted.txt',pages=[dict(number=1,text='uniqueXYZ')])
+print('NC02','uniqueXYZ' in docflow.general_document_messages('write',[source],budget=1)[-1]['content'],docflow.written_answer('test',dict(filename='test.pdf',byte_size=1,validation=dict(pages=1)),[source]))
+'@ | python -X utf8 -B -
+```
+
+Exit 0. R72 returned 0 matches. R02 returned pending with 0 visible. NC01 left created, retry refused, one startup repair to failed. R23 returned 'indented' without spaces. R70 returned True. R21 latest was absent. R20 raised KeyError 'paragraphs' with a synthetic pages-only record. NC02 marker absent but answer said “Written using: omitted.txt.” The source builder and presenter were called separately. No rendered file or actual disk fault was needed.
+
+```powershell
+@'
+from backend.coordinator import code_service as cs,db
+from unittest.mock import patch,Mock
+s=Mock(workspace_id='w')
+s._check_proposal_conversation.return_value='c'
+s._local_apply_mode.return_value='unsandboxed'
+s._gate.side_effect=cs.ApprovalNeeded({})
+proposal=dict(repo_id='r',state='proposed',execution_target='this_device',edits=[dict(path='sample')],digest='d',summary='change')
+with patch.object(db,'get_proposal',return_value=proposal), patch.object(db,'proposal_edit_contents',return_value=[]), patch.object(db,'latest_validation',return_value=None), patch.object(db,'record_audit') as log:
+    try: cs.CodeService._apply(s,'r','p')
+    except cs.ApprovalNeeded: print(log.call_args.kwargs['action'],log.call_args.kwargs['outcome'],s._run_operation.called)
+'@ | python -X utf8 -B -
+```
+
+Exit 0. NC03 recorded code.apply_mode applied with operation not called. This isolates ordering with a simulated approval gate. No repository writes or end-to-end policy test.
+
+## Promotion requirements
+
+Source only means branch inspection. Reproduction means an observed unwanted outcome under the conditions given. Passing unrelated regressions does not promote a finding to fixed. Turn each row's proposed oracle into a failing regression, rerun against a reviewed change, then exercise the same transition through the integrated app. For native behavior record OS, architecture, runtime, package and hash, fixture, action sequence, terminal state, on-disk state and recovery after restart. Bind qualification and acceptance separately to those bytes. All tests outside these commands and subsystem logs remain unexecuted in this audit. No CI, remote host, model, installer or release execution is inferred.

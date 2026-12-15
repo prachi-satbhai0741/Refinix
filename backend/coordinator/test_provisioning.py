@@ -349,7 +349,8 @@ class TestImport(Base):
     def test_a_link_is_refused(self):
         target = self.chosen(("w.gguf", WEIGHTS))[0]
         link = target.with_name("link.gguf")
-        link.symlink_to(target)
+        from fixtures.test_support import fixture_symlink
+        fixture_symlink(link, target)
         with self.assertRaises(provisioning.ProvisioningError) as caught:
             self.provisioner().start_import(ENTRY.id, [link])
         self.assertEqual(caught.exception.code, "not_a_file")

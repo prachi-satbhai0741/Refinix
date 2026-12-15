@@ -14,6 +14,8 @@ from __future__ import annotations
 import io
 import contextlib
 import json
+import os
+import sys
 import tempfile
 import threading
 import unittest
@@ -23,6 +25,7 @@ from unittest.mock import patch
 from backend.coordinator import code_service, db, sandbox_local
 from backend.coordinator.code_service import CodeError
 from backend.coordinator.test_execution4c import ORIGINAL, REPAIRED, Base
+from fixtures.test_support import fixture_symlink
 
 
 class FakeProcess:
@@ -94,9 +97,17 @@ class FakeHost(sandbox_local.Host):
             self.loops["/dev/loop9"] = argv[-1]
             out = f"Mapped file {argv[-1]} as /dev/loop9.\n"
         elif argv[0] == "udisksctl" and argv[1] == "mount":
-            mounted = Path(tempfile.mkdtemp())
+            # Keep fake mounts in the run fixture so teardown can reclaim them.
+            mounted = Path(self.loops["/dev/loop9"]).parent / "fixture-mount"
+            mounted.mkdir()
+            if os.name == "nt":
+                # The simulated udisks output uses a slash-rooted Linux path.
+                # Resolve it on the same drive as the Windows test workspace.
+                if mounted.drive != Path.cwd().drive:
+                    raise AssertionError("fake mount must be on the test drive")
+                mounted = Path(mounted.as_posix()[len(mounted.drive):])
             self.mounts |= {str(mounted), "/dev/loop9"}
-            out = f"Mounted /dev/loop9 at {mounted}\n"
+            out = f"Mounted /dev/loop9 at {mounted.as_posix()}\n"
         elif argv[0] == "udisksctl" and argv[1] == "unmount" and not self.busy:
             self.mounts.clear()
         elif argv[0] == "udisksctl" and argv[1] == "loop-delete" and not self.stuck_loop:
@@ -138,7 +149,19 @@ def available_probe(platform=None):
                          for n in names]}
 
 
-class TestRunner(unittest.TestCase):
+class SimulatedLinux:
+    def setUp(self):
+        if os.name == "nt":
+            # No real mkfs, mount or user lookup. Pin the fake volume and
+            # scratch paths to one drive even when TEMP is on another drive.
+            folder = self.enterContext(tempfile.TemporaryDirectory(dir=Path.cwd()))
+            self.enterContext(patch.object(tempfile, "tempdir", folder))
+            self.enterContext(patch.object(os, "getuid", create=True, return_value=1000))
+            self.enterContext(patch.object(os, "getgid", create=True, return_value=1000))
+        super().setUp()
+
+
+class TestRunner(SimulatedLinux, unittest.TestCase):
     def test_mount_detection_decodes_mountinfo_paths_without_recursive_decoding(self):
         line = r"36 30 0:56 / /home/user/My\040files/workspace rw - fuse.fuse2fs image\134040 rw"
         with patch.object(sandbox_local.Path, "read_text", return_value=line):
@@ -369,6 +392,7 @@ class TestRunner(unittest.TestCase):
         self.assertTrue(sandbox_local.launcher_path().is_file())
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "native Linux launcher and resource limits")
 class TestLauncherTimeLimit(unittest.TestCase):
     """The launcher's own limit holds when the tests print nothing, and it
     never relies on kill(), which the service's filter denies."""
@@ -440,7 +464,7 @@ class TestLauncherTimeLimit(unittest.TestCase):
             self.assertEqual(text, "y" * sandbox_local.OUTPUT_LIMIT)
 
 
-class TestCodeWorkflow(Base):
+class TestCodeWorkflow(SimulatedLinux, Base):
     def use_sandbox(self, report):
         host = FakeHost(report)
         sandbox = sandbox_local.LocalSandbox(self.state.parent, host=host,
@@ -520,33 +544,34 @@ class TestCodeWorkflow(Base):
         return proposal
 
     def test_a_changed_untouched_test_file_voids_the_sandbox_pass(self):
+        self.check_stale_input(lambda p: p.write_text("import unittest\n# edited\n",
+                                                      encoding="utf-8"))
+
+    def test_a_deleted_test_file_voids_the_sandbox_pass(self):
+        self.check_stale_input(Path.unlink)
+
+    def test_a_replacement_link_voids_the_sandbox_pass(self):
+        def replace(path):
+            path.unlink()
+            fixture_symlink(path, self.project / "notes.md")
+        self.check_stale_input(replace)
+
+    def check_stale_input(self, change):
         # The selected test file is not edited, yet the pass was about it.
-        changes = {
-            "changed": lambda path: path.write_text("import unittest\n# edited\n",
-                                                    encoding="utf-8"),
-            "deleted": lambda path: path.unlink(),
-            "replaced by a link": lambda path: (path.unlink(),
-                                                path.symlink_to(self.project / "notes.md")),
-        }
-        for name, change in changes.items():
-            with self.subTest(change=name):
-                self.setUp()
-                proposal = self.validated_with_a_test_file()
-                change(self.project / "test_limits.py")
-                for mode in (None, "sandbox_validated"):
-                    with self.assertRaises(CodeError) as caught:
-                        self.c.code.apply(self.repo_id, proposal["proposal_id"], mode=mode)
-                    self.assertEqual(caught.exception.code, "validation_stale")
-                    self.assertIn("test_limits.py", str(caught.exception))
-                self.assertEqual(self.disk(), ORIGINAL)
-                # Going ahead without the sandbox stays a deliberate, recorded choice.
-                result = self.c.code.apply(self.repo_id, proposal["proposal_id"],
-                                           mode="unsandboxed")
-                self.assertEqual(result["state"], "applied")
-                modes = [a for a in db.recent_audit(self.c.conn, self.c.workspace_id,
-                                                    self.repo_id)
-                         if a["action"] == "code.apply_mode"]
-                self.assertEqual(modes[0]["detail"]["mode"], "unsandboxed")
+        proposal = self.validated_with_a_test_file()
+        change(self.project / "test_limits.py")
+        for mode in (None, "sandbox_validated"):
+            with self.assertRaises(CodeError) as caught:
+                self.c.code.apply(self.repo_id, proposal["proposal_id"], mode=mode)
+            self.assertEqual(caught.exception.code, "validation_stale")
+            self.assertIn("test_limits.py", str(caught.exception))
+        self.assertEqual(self.disk(), ORIGINAL)
+        # Going ahead without the sandbox stays a deliberate, recorded choice.
+        result = self.c.code.apply(self.repo_id, proposal["proposal_id"], mode="unsandboxed")
+        self.assertEqual(result["state"], "applied")
+        modes = [a for a in db.recent_audit(self.c.conn, self.c.workspace_id, self.repo_id)
+                 if a["action"] == "code.apply_mode"]
+        self.assertEqual(modes[0]["detail"]["mode"], "unsandboxed")
 
     def test_unchanged_selected_inputs_keep_the_sandbox_pass(self):
         proposal = self.validated_with_a_test_file()

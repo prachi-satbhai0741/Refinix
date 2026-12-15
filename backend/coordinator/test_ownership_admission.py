@@ -20,6 +20,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend.coordinator import db, ownership
+from fixtures.test_support import fixture_symlink
 
 
 def _record(path: Path) -> dict:
@@ -333,7 +334,7 @@ class TestAliases(Base):
     @unittest.skipUnless(hasattr(os, "symlink"), "needs symbolic links")
     def test_a_linked_database_file_meets_the_real_database_lock(self):
         alias = self.elsewhere / "coordinator.sqlite3"
-        alias.symlink_to(self.path)
+        fixture_symlink(alias, self.path)
         self.assertEqual(ownership.lock_path(alias), ownership.lock_path(self.path))
         self.assertEqual(ownership.lock_path(alias).name, "desktop.lock")
         self._excluded(alias)
@@ -341,13 +342,13 @@ class TestAliases(Base):
     @unittest.skipUnless(hasattr(os, "symlink"), "needs symbolic links")
     def test_a_linked_folder_meets_the_real_database_lock(self):
         linked = Path(self.dir.name) / "linked-root"
-        linked.symlink_to(self.root, target_is_directory=True)
+        fixture_symlink(linked, self.root, directory=True)
         self._excluded(linked / "coordinator.sqlite3")
 
     @unittest.skipUnless(hasattr(os, "symlink"), "needs symbolic links")
     def test_opening_through_a_link_keeps_every_file_beside_the_real_store(self):
         alias = self.elsewhere / "coordinator.sqlite3"
-        alias.symlink_to(self.path)
+        fixture_symlink(alias, self.path)
         owner = ownership.WorkspaceLock.for_database(alias)
         self.assertIsNone(owner.acquire())
         try:
