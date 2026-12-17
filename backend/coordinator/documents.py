@@ -238,6 +238,10 @@ def supported_suffixes(runtime_state: dict | None = None,
                        ocr_profile=None) -> list[str]:
     """Exactly what `extract` implements on this computer, right now."""
     capability = probe(runtime_state, ocr_model, ocr_profile)
+    return _readable_suffixes(capability)
+
+
+def _readable_suffixes(capability):
     suffixes = [*TEXT_SUFFIXES, WORD_SUFFIX, SHEET_SUFFIX]
     if capability["pdf_text"]["available"] or capability["pdf"]["available"]:
         suffixes.append(PDF_SUFFIX)
@@ -259,9 +263,7 @@ def capability_summary(runtime_state: dict | None = None,
     ]
     reads_pdf = capability["pdf_text"]["available"] or capability["pdf"]["available"]
     return {
-        "supported": [s.lstrip(".") for s in
-                      sorted([*TEXT_SUFFIXES, WORD_SUFFIX]
-                             + ([PDF_SUFFIX] if reads_pdf else []))],
+        "supported": [s.lstrip(".") for s in _readable_suffixes(capability)],
         "unavailable": unavailable,
         "reads_pdf": reads_pdf,
         "reads_pdf_text": capability["pdf_text"]["available"],
@@ -652,6 +654,10 @@ def _extract_xlsx(data: bytes, filename: str) -> tuple[list[Page], str, list[str
         "calculated: a formula cell reports its formula and, where Excel left "
         "one, its cached value marked as cached rather than recomputed.",
     ]
+    if book["omitted"] or book["skipped"]:
+        uncertain.append(f"{book['declared']} worksheets declared, {len(pages)} read, "
+                         f"{len(book['skipped'])} skipped, {book['omitted']} omitted "
+                         f"by the {xlsx.MAX_SHEETS}-sheet limit.")
     if book["skipped"]:
         uncertain.append("Not read: " + ", ".join(book["skipped"]) + ".")
     return pages, "xlsx (OOXML, standard library)", uncertain, len(pages)

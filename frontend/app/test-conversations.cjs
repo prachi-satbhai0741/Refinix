@@ -26,7 +26,15 @@ function page() {
                            removeListener() {} }),
     },
     fetch: (path, options) => new Promise(resolve => requests.push({ path, options,
-      reply(body = {}, ok = true) { resolve({ ok, json: async () => body }); } })),
+      reply(body = {}, ok = true) {
+        if (path === '/v1/messages' && body.job_id) {
+          const req = JSON.parse(options.body);
+          body = {message_id:'m', chat_id:req.chat_id, slot:req.draft_id,
+            slot_revision:req.slot_revision, attachment_ids:req.attachment_ids,
+            reuse_source_ids:req.reuse_source_ids, ...body};
+        }
+        resolve({ ok, json: async () => body });
+      } })),
     setTimeout: fn => { scope.timer = fn; return 1; },
     clearTimeout: () => { scope.timer = null; }, notices, console,
   });
@@ -97,7 +105,7 @@ test('delete error keeps the selected chat, job, draft and rendered history', as
 test('failed submission preserves the exact draft', async () => {
   const p = page();
   p.run("chatId = 'A'; draftReady = true"); p.node('input').value = '  prompt\n';
-  const sending = p.run("send('prompt', { draftText: '  prompt\\n' })");
+  const sending = p.run("stagedSlot=currentSlot(); stagedRevision='selection'; send('prompt', { draftText: '  prompt\\n' })");
   const rejected = assert.rejects(sending, /busy/);
   await tick(); p.requests[0].reply(); await tick();
   assert.equal(JSON.parse(p.requests[1].options.body).draft_text, '  prompt\n');
@@ -109,7 +117,7 @@ test('accepted submission never clears newer typing', async () => {
   const p = page();
   p.run("chatId = 'A'; draftReady = true; openChat = async () => {}");
   p.node('input').value = 'sent';
-  const sending = p.run("send('sent', { draftText: 'sent' })");
+  const sending = p.run("stagedSlot=currentSlot(); stagedRevision='selection'; send('sent', { draftText: 'sent' })");
   await tick(); p.requests[0].reply(); await tick();
   p.node('input').value = 'newer typing'; p.run('++draftVersion');
   p.requests[1].reply({ job_id: 'job-A' }); await sending;
@@ -119,7 +127,7 @@ test('accepted submission never clears newer typing', async () => {
 test('new-chat submission clears its original slot and only its accepted text', async () => {
   const p = page();
   p.run('draftReady = true; openChat = async () => {}'); p.node('input').value = 'new';
-  const sending = p.run("send('new', { draftText: 'new' })");
+  const sending = p.run("stagedSlot=currentSlot(); stagedRevision='selection'; send('new', { draftText: 'new' })");
   await tick(); p.requests[0].reply(); await tick();
   p.requests[1].reply({ chat_id: 'created' }); await tick();
   const body = JSON.parse(p.requests[2].options.body);

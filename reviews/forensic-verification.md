@@ -1,5 +1,13 @@
 # Offline verification ledger
 
+[Batch 2 LF verification](forensic-batch-2.md#clean-lf-verification) covers 2,358 Python and 259 Node outcomes. The reconciled total is 2,542 passes and 75 skips. See the report for Windows link restrictions, timing failures, unchanged-limit retries and the separate 108 exclusions.
+
+[Batch 1 LF rerun](forensic-batch-1.md#clean-lf-verification-of-the-uncommitted-fixes) verified identical source and test patches in the workspace and disposable clone before and after execution. The reconciled 2,337 Python and 249 Node outcomes include 2,511 passes and 75 skips. The report separates restricted Windows fixture retries, worker staging errors and the 108 prior exclusions. The checkout and C07 checks passed with the fixes present.
+
+[Batch 0 clean LF verification](forensic-batch-0.md#clean-lf-verification) at ff9408f covered 34 distinct methods. All passed again in a separate disposable clone. The repeat checked all nine raw fixture digests and both pre-run and post-run Git status. Both original failures reproduced in the existing workspace. SHA-256 snapshots of the 267 tracked backend, desktop, frontend and fixture files there matched before and after the repeat verification.
+
+The [original Batch 1 verification report](forensic-batch-1.md#original-workspace-offline-run) gives the mixed-line-ending workspace totals, retries and exclusions. The ledger below is historical.
+
 Windows workspace on yug at cc5de37dd76f8fb9bf68a6365982a3f200174ad0. PowerShell, Python 3.13.2, Node v22.17.1. Commands run from checkout root. No device acceptance or package qualification. See [integration](forensic-integration.md), [persistence](forensic-persistence.md), [additional experiments](forensic-findings.md) and subsystem reports for separate runs.
 
 | Command | Passed | Failed | Skipped | Scope |

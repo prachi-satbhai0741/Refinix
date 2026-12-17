@@ -229,6 +229,14 @@ class TestReading(WindowsBase):
         self.assertEqual(identity.sha256, self.sha("src/app.py"))
         self.assertEqual(identity.size, len("print('hi')\n"))
 
+    def test_directory_denial_never_retries_with_metadata_only(self):
+        failure = winfs.WindowsError_(winfs.ERROR_ACCESS_DENIED, "unreadable", "restricted")
+        with patch.object(self.api, "open", side_effect=failure) as opening:
+            with self.assertRaises(repo.RepositoryError):
+                repo.read_text_file(self.project, "src/app.py")
+        opening.assert_called_once()
+        self.assertEqual(opening.call_args.kwargs["access"], winfs.FILE_LIST_DIRECTORY)
+
     def test_every_open_uses_the_extended_path_form(self):
         repo.read_text_file(self.project, "src/app.py")
         self.assertTrue(self.api.opens)
@@ -539,8 +547,8 @@ class TestTheSharedInvariants(unittest.TestCase):
     def test_the_share_mask_never_allows_delete(self):
         self.assertFalse(winfs.SHARE_READ_WRITE & FILE_SHARE_DELETE)
 
-    def test_directory_handles_ask_for_no_access_at_all(self):
-        self.assertEqual(winfs.METADATA_ONLY, 0)
+    def test_directory_handles_request_list_access(self):
+        self.assertEqual(winfs.FILE_LIST_DIRECTORY, 1)
 
     def test_the_extended_form_handles_drive_and_unc_paths(self):
         self.assertEqual(winfs.extended(r"C:\work\app"), "\\\\?\\C:\\work\\app")
@@ -564,6 +572,38 @@ class TestLiveWindowsDevice(unittest.TestCase):
         (self.project / "src").mkdir(parents=True)
         (self.project / "src" / "main.py").write_bytes(
             "print('Ω')\n".encode("utf-8"))
+
+    def test_pinned_empty_directory_cannot_be_renamed(self):
+        folder = self.project / "empty"
+        folder.mkdir()
+        target = self.project / "renamed"
+        with winfs.pinned(self.project, ["empty"]):
+            with self.assertRaises(PermissionError) as caught:
+                folder.rename(target)
+            self.assertEqual(caught.exception.winerror, 32)
+        folder.rename(target)
+
+    def test_long_path_and_locked_target(self):
+        parts = ["Δ" * 80, "nested" * 14, "folder" * 14]
+        folder = Path(winfs.extended(str(self.project))).joinpath(*parts)
+        folder.mkdir(parents=True)
+        self.addCleanup(folder.parents[1].rmdir)
+        self.addCleanup(folder.parent.rmdir)
+        self.addCleanup(folder.rmdir)
+        self.addCleanup((folder / "test.py").unlink, missing_ok=True)
+        (folder / "test.py").write_bytes(b"original")
+        relative = "/".join(parts + ["test.py"])
+        text, identity = repo.read_text_file(self.project, relative)
+        self.assertEqual(text, "original")
+        with winfs.pinned(self.project, parts) as pinned:
+            fd, _ = pinned.open_file_locked("test.py")
+            try:
+                with self.assertRaises(repo.RepositoryError):
+                    repo.replace_text_file(self.project, relative,
+                                           expected_sha256=identity.sha256, text="change")
+            finally:
+                os.close(fd)
+        self.assertEqual((folder / "test.py").read_bytes(), b"original")
 
     def test_real_pinned_handles_read_list_and_replace_unicode_paths(self):
         text, before = repo.read_text_file(self.project, "src/main.py")

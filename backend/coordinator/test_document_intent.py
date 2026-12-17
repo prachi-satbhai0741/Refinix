@@ -235,7 +235,8 @@ class HistoryBinding(unittest.TestCase):
     def test_a_production_database_row_reaches_the_prompt(self):
         """`chat_messages` returns `messages` rows, which carry `text`. Reading
         only `content` is what made every general document historyless."""
-        prompt = self.prompt([{"role": "assistant", "text": self.ANSWER,
+        prompt = self.prompt([{"role": "user", "text": "explain"},
+                              {"role": "assistant", "text": self.ANSWER,
                                "message_id": "m1", "chat_id": "c",
                                "created_at": "now", "job_id": "j"}])
         self.assertIn(self.ANSWER, prompt)
@@ -243,7 +244,8 @@ class HistoryBinding(unittest.TestCase):
 
     def test_a_model_facing_message_still_reaches_the_prompt(self):
         """`context.select` hands back `content`. Both shapes are legitimate."""
-        prompt = self.prompt([{"role": "assistant", "content": self.ANSWER}])
+        prompt = self.prompt([{"role": "user", "content": "explain"},
+                              {"role": "assistant", "content": self.ANSWER}])
         self.assertIn(self.ANSWER, prompt)
 
     def test_both_shapes_together_are_carried(self):
@@ -267,15 +269,24 @@ class HistoryBinding(unittest.TestCase):
 
     def test_only_conversation_roles_are_carried(self):
         prompt = self.prompt([{"role": "system", "text": "a system rule"},
+                              {"role": "user", "text": "explain"},
                               {"role": "assistant", "text": self.ANSWER}])
         self.assertNotIn("a system rule", prompt)
         self.assertIn(self.ANSWER, prompt)
 
     def test_the_history_is_still_bounded(self):
-        history = [{"role": "user", "text": "history " * 4000}]
+        history = [{"role": "user", "text": "history " * 4000},
+                   {"role": "assistant", "text": "old reply"},
+                   {"role": "user", "text": "recent history"},
+                   {"role": "assistant", "text": "latest reply"}]
         blocks = self.prompt(history).partition("\n\n")[2]
         self.assertLessEqual(len(blocks), docflow.MAX_CONTEXT_CHARS)
-        self.assertIn("history", blocks)
+        self.assertIn("recent history", blocks)
+        self.assertIn("latest reply", blocks)
+        self.assertNotIn("old reply", blocks)
+
+    def test_an_orphan_reply_cannot_be_attributed_to_a_different_question(self):
+        self.assertNotIn(self.ANSWER, self.prompt([{"role": "assistant", "text": self.ANSWER}]))
 
 
 # ---------------------------------------------------------------------------

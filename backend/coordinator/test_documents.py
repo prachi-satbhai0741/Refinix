@@ -562,6 +562,13 @@ class TestExtraction(Base):
 # --------------------------------------------------------------------------
 
 class TestRetrieval(Base):
+    def test_one_source_cannot_crowd_out_another(self):
+        a = self.index("many.txt", ["valve " * 10] * 50)
+        b = self.index("few.txt", ["valve " + "other " * 50])
+        hits = retrieval.search(self.c.conn, workspace_id=self.c.workspace_id,
+                                source_ids=[a, b], question="valve")
+        self.assertEqual({h.source_id for h in hits[:2]}, {a, b})
+
     def index(self, filename: str, pages: list[str]) -> str:
         record = self.attach(filename, ("\n".join(pages)).encode())
         db.save_extraction(
@@ -1597,6 +1604,29 @@ class TestGenerationWorkflow(Base):
 
 
 class TestExportApproval(Base):
+    def test_failed_artifact_delete_keeps_bytes_and_receipt_until_commit(self):
+        import sqlite3
+        artifact = self.artifact()
+        root = db.artifacts_root(self.state)
+        stored = root / "stored.docx"
+        original = stored.read_bytes()
+        self.c.conn.execute("CREATE TEMP TRIGGER refuse BEFORE DELETE ON artifacts "
+                            "BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.delete_artifact(self.c.conn, root, artifact["artifact_id"], self.c.workspace_id)
+        self.assertEqual(stored.read_bytes(), original)
+        self.assertEqual(db.pending_cleanup(self.c.conn), 0)
+        self.assertIsNotNone(db.public_artifact(
+            self.c.conn, artifact["artifact_id"], self.c.workspace_id))
+        self.c.conn.execute("DROP TRIGGER refuse")
+        with patch.object(db, "_unlink_stored", side_effect=PermissionError("locked")):
+            db.delete_artifact(self.c.conn, root, artifact["artifact_id"], self.c.workspace_id)
+        self.assertEqual(db.pending_cleanup(self.c.conn), 1)
+        db.retry_cleanup(self.c.conn, artifact_root=root)
+        self.assertFalse(stored.exists())
+        self.assertEqual(db.pending_cleanup(self.c.conn), 0)
+
+
     def artifact(self) -> dict:
         root = db.artifacts_root(self.state)
         written = docgen.write_docx(root / "stored.docx", title="Note",
@@ -1760,6 +1790,35 @@ class TestDocumentRetention(Base):
 
 
 class TestContextEstimate(Base):
+    def test_profile_budget_and_unknown_augmented_input(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        self.c._observed_cache = {"local": {}}
+        for window in (4096, 16384):
+            profile = SimpleNamespace(qualified_context_tokens=window, default_output_tokens=512)
+            with patch.object(self.c, "choose_model", return_value={"key": "local"}), \
+                    patch.object(self.c, "_offered_reasoning", return_value=["disabled"]), \
+                    patch.object(self.c, "local_profile", return_value=profile):
+                estimate = self.c.context_estimate(self.chat, "draft")
+                self.assertEqual(estimate["context_window"], window)
+                self.assertEqual(estimate["reply_allowance"], 512)
+                self.assertEqual(estimate["scope"], "plain_chat")
+                self.assertEqual(self.c.context_estimate(self.chat, "draft", augmented=True)
+                                 ["scope"], "unknown")
+
+    def test_status_and_intake_share_workbook_and_image_availability(self):
+        from unittest.mock import patch
+        for enabled in (False, True):
+            off = {"available": False, "detail": "offline"}
+            caps = {"pdf": off, "pdf_text": off,
+                    "ocr": {**off, "available": enabled, "formats": ["png"] if enabled else []}}
+            with patch.object(documents, "probe", return_value=caps):
+                types = documents.capability_summary()["supported"]
+                self.assertEqual(types, [s.lstrip(".") for s in documents.supported_suffixes()])
+                self.assertIn("xlsx", types)
+                self.assertEqual("png" in types, enabled)
+
+
     def test_the_estimate_comes_from_context_py_and_counts_the_draft(self):
         db.add_message(self.c.conn, self.chat, "user", "a saved question")
         without = self.c.context_estimate(self.chat, "")

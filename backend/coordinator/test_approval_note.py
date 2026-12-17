@@ -148,7 +148,138 @@ class GroundedHarness(Harness):
 # The hero path, end to end
 # ---------------------------------------------------------------------------
 
+class TestFinalScope(GroundedHarness):
+    def test_failed_primary_cannot_promote_a_reference(self):
+        bad = self.attach("report.docx", b"not a zip")
+        ref = self.attach("reference.txt", SOP.read_bytes())
+        with patch.object(self, "attach_pack", return_value=[bad, ref]):
+            job, stream, _ = self.run_workflow(grounded_note(ref["attachment_id"]))
+        self.assertEqual(self.job_state(job), "failed")
+        self.assertEqual(stream.calls, 0)
+        self.assertFalse(self.artifacts())
+
+    def test_abstention_is_narrow(self):
+        judge = docflow.reference_applicability_judgement
+        self.assertFalse(judge("No compliance conclusion can be drawn."))
+        self.assertTrue(judge("No compliance conclusion can be drawn. Compliance is confirmed."))
+
+    def test_final_fit_reports_a_fragment_an_omission_and_skipped_file(self):
+        report = {"source_id": "primary", "filename": "report.txt",
+                  "pages": [{"number": 1, "text": "x" * 5000},
+                            {"number": 2, "text": "missing exception"}]}
+        ref = {"source_id": "other", "filename": "sentinel.txt", "pages": report["pages"]}
+        fit = {}
+        docflow.general_document_messages("write", [report, ref], budget=1500, scope=fit)
+        self.assertEqual([s["source_id"] for s in fit["included"]], ["primary"])
+        prepared = docflow.Prepared()
+        prepared.sources.extend([report, ref])
+        prepared.skipped.append({"filename": "invalid.docx"})
+        scope = docflow.prompt_scope(prepared, fit["included"], report_id="primary")
+        self.assertEqual(scope["sources"][0]["omitted_pages"], [2])
+        self.assertEqual(scope["sources"][0]["fragments"][0]["page"], 1)
+        self.assertIn("sentinel.txt", scope["warning"])
+        self.assertIn("invalid.docx", scope["warning"])
+        self.assertNotIn("missing exception", str(scope))
+
+    def test_keep_latest_whole_exchange(self):
+        history = [{"role": "user", "text": "stale" * 500}, {"role": "assistant", "text": "old"},
+                   {"role": "user", "text": "correction"}, {"role": "assistant", "text": "latest"}]
+        fit = {}
+        prompt = docflow.general_document_messages("write", [], history, budget=250, scope=fit)
+        self.assertIn("correction", prompt[-1]["content"])
+        self.assertNotIn("stale", prompt[-1]["content"])
+        self.assertTrue(fit["history_omitted"])
+
+
+    def test_fenced_comments_blank_lines_and_indent_survive_docx(self):
+        from tempfile import TemporaryDirectory
+        lines = ["~~~~py", "    if True:", "", "        # literal", "        pass", "~~~~"]
+        blocks = docflow.conversion_blocks("\n".join(lines))
+        self.assertEqual([b.text for b in blocks], lines)
+        self.assertTrue(all(b.style == "Body" for b in blocks))
+        with TemporaryDirectory() as folder:
+            from pathlib import Path
+            path = Path(folder) / "code.docx"
+            docgen.write_docx(path, title="Code", blocks=blocks)
+            self.assertIn("        # literal", docgen.read_text(path))
+
+    def test_pages_only_validation_can_finish_a_note(self):
+        artifact = {"filename": "note.pdf", "byte_size": 700, "validation": {"pages": 2}}
+        note = {"title": "Draft", "summary": {"text": "Summary", "citations": []},
+                "recommendation": {"citations": []}, "findings": [], "unresolved": []}
+        answer = docflow.artifact_answer(note, artifact, docflow.Prepared(), [])
+        self.assertIn("2 page(s)", answer)
+        self.assertNotIn("paragraphs", answer)
+
+
 class HeroWorkflow(GroundedHarness):
+    def test_whole_page_omission_reaches_both_outputs(self):
+        prepare = docflow.prepare_sources
+
+        def extra_page(*args, **kwargs):
+            result = prepare(*args, **kwargs)
+            report = result.sources[0]
+            report["pages"].append({"number": 999, "text": "exception withheld" * 500})
+            return result
+
+        with patch.object(docflow, "prepare_sources", extra_page), \
+                patch.object(self.c, "_document_source_budget", return_value=len(REPORT.read_text(encoding="utf8").strip()) + 40):
+            report = self.attach("report.txt", REPORT.read_bytes())
+            with patch.object(self, "attach_pack", return_value=[report]):
+                job, *_ = self.run_workflow(grounded_note(report["attachment_id"]))
+        self.assertEqual(self.job_state(job), "completed")
+        text, row = self.artifact_text()
+        self.assertIn("omitted pages 999", text)
+        self.assertIn("omitted pages 999", self.last_answer())
+        scope = json.loads(row["validation_json"])["prompt_scope"]
+        self.assertEqual(scope["sources"][0]["omitted_pages"], [999])
+
+        # Capture the real export handler's response without writing outside the fixture.
+        import io
+        from unittest.mock import Mock
+        from backend.coordinator.server import Handler
+        aid = row["artifact_id"]
+        approval = self.c.request_export(aid)["needs_approval"]["approval_id"]
+        db.decide_approval(self.c.conn, approval, self.c.workspace_id, approved=True,
+                           actor_id=self.c.node_id)
+        handler = object.__new__(Handler)
+        handler.send_response = Mock()
+        handler.send_header = Mock()
+        handler.end_headers = Mock()
+        handler.wfile = io.BytesIO()
+        handler._artifact_export(self.c, {"artifact_id": aid, "approval_id": approval})
+        original = db.artifacts_root(self.c.state_path) / row["stored_name"]
+        self.assertEqual(handler.wfile.getvalue(), original.read_bytes())
+
+    def test_general_document_credits_only_the_final_fit(self):
+        report = self.attach("first.txt", b"x" * 5000)
+        other = self.attach("sentinel.txt", b"withheld words")
+        job = self.send("write a document", skill_id=docflow.WRITE_SKILL,
+                        doc_workflow=docflow.WORKFLOW_GENERAL)
+        reply = json.dumps({"title": "Draft", "sections": [
+            {"heading": "Overview", "paragraphs": ["A paragraph."]}]})
+        with patch.object(self.c, "_document_source_budget", return_value=1500), \
+                patch.object(runtime, "stream_chat", scripted_stream(reply)):
+            self.c._run(job, self.chat, docflow.WRITE_SKILL)
+        text, row = self.artifact_text()
+        self.assertIn("Written using: first.txt.", self.last_answer())
+        self.assertNotIn("sentinel.txt — read as", text)
+        for output in (self.last_answer(), text):
+            self.assertIn("sentinel.txt — no text supplied", output)
+            self.assertIn("partial pages 1", output)
+        scope = json.loads(row["validation_json"])["prompt_scope"]
+        self.assertEqual([s["source_id"] for s in scope["sources"]],
+                         [report["attachment_id"], other["attachment_id"]])
+
+
+    def test_formatter_failure_leaves_no_artifact(self):
+        with patch.object(docflow, "artifact_answer", side_effect=ValueError("format")):
+            job, *_ = self.run_hero()
+        self.assertEqual(self.job_state(job), "failed")
+        self.assertFalse(self.artifacts())
+        self.assertFalse(list(db.artifacts_root(self.c.state_path).glob("*.docx")))
+
+
     """Report + SOP -> extraction -> retrieval -> note -> citations -> DOCX."""
 
     def prepared_ids(self, job):

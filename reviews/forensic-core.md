@@ -1,5 +1,9 @@
 # Coordinator, Code, document and UI findings
 
+[Batch 2](forensic-batch-2.md) records subsequent request, document, search and interface corrections. The original findings below remain historical evidence.
+
+See [Batch 1](forensic-batch-1.md) for the subsequent persistence, cancellation, approval queue, path and Apply fixes. The original observations below describe the audited revision.
+
 At cc5de37. Bare Python paths are under backend/coordinator/, bare JS under frontend/app/. Standalone covers Windows, Ubuntu and macOS wherever the feature is offered. Source means high confidence in control flow, with timing and native consequences unmeasured. Exposure is conditional on the trigger stated in the evidence. Proposed tests are acceptance criteria, not executed checks. See [exact probes](forensic-verification.md). R01's P2 is the historical heading before withdrawal. R48's failed directory hold was observed in the [native follow-up](forensic-integration.md).
 
 | ID | Original severity | Reassessed severity | Disposition | Evidence | Current exposure | Recommended action and test | Verification status |

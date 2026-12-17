@@ -1,6 +1,8 @@
 # Revalidation matrix at cc5de37
 
-This table preserves the audited commit. [Batch 0](forensic-batch-0.md) updates R16 and R65 in the uncommitted working tree and adds a passing R74 lifetime regression. Hosted enforcement and packaged interpreter coverage are unverified.
+[Batch 1](forensic-batch-1.md) reports local corrections for R02, R06, R41, R48, R57, R77 and R82. R01 remains undecided. The historical dispositions below are unchanged.
+
+This table preserves the audited commit. [Batch 0](forensic-batch-0.md) updates R16 and R65 at ff9408f and adds a passing R74 lifetime regression. Hosted enforcement and packaged interpreter coverage are unverified.
 
 [Prior index](OPEN_FINDINGS.md) lists 90 retained items, six P1 and 84 P2. [Historical record](codebase-audit.md) also has the withdrawn R01 heading at P2. All 91 IDs appear once below. No additional historical review file was tracked. The new work is a checkpoint. A confirmed row means the mechanism survives review, subject to the narrower scope and contrary evidence in its chapter. It does not certify every consequence in the original text.
 

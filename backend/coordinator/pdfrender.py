@@ -42,6 +42,7 @@ where installed, plus the already-present PyObjC Quartz framework on macOS.
 from __future__ import annotations
 
 import struct
+import threading
 import time
 import zlib
 from dataclasses import dataclass
@@ -200,6 +201,10 @@ def encode_png(width: int, height: int, rows: list[bytes]) -> bytes:
 # Backend: pypdfium2 — the portable path
 # --------------------------------------------------------------------------
 
+# PDFium state is process-wide. Release before yielding to OCR.
+_PDFIUM_LOCK = threading.RLock()
+
+
 def _pdfium():
     """Import pypdfium2 on demand, and never as a side effect of importing this.
 
@@ -219,32 +224,33 @@ def _pdfium():
 
 
 def _pdfium_probe() -> dict:
-    try:
-        pypdfium2, _raw = _pdfium()
-    except RenderError as exc:
-        return {"available": False, "module": PDFIUM, "detail": str(exc)}
-    try:
-        from pypdfium2.version import PDFIUM_INFO, PYPDFIUM_INFO  # noqa: PLC0415
-        versions = (f" pypdfium2 {PYPDFIUM_INFO.version}, "
-                    f"PDFium {PDFIUM_INFO.version}.")
-    except Exception:                                        # noqa: BLE001
-        # A build that does not report its versions still renders; the label
-        # simply cannot name them, and says nothing rather than inventing one.
-        versions = ""
-    missing = [name for name in ("PdfDocument", "PdfiumError")
-               if not hasattr(pypdfium2, name)]
-    if missing:
-        return {"available": False, "module": PDFIUM,
-                "detail": ("This build of pypdfium2 is missing "
-                           + ", ".join(missing) + ".")}
-    return {
-        "available": True, "module": PDFIUM,
-        "detail": ("Rendered with the bundled PDFium engine, which works the "
-                   "same way on Windows, macOS and Linux. Pages are drawn in "
-                   f"memory as {IMAGE_MEDIA_TYPE} at up to {TARGET_LONG_EDGE}px "
-                   "on the long edge." + versions),
-        "max_pages": MAX_PAGES, "max_bytes": MAX_PDF_BYTES,
-    }
+    with _PDFIUM_LOCK:
+        try:
+            pypdfium2, _raw = _pdfium()
+        except RenderError as exc:
+            return {"available": False, "module": PDFIUM, "detail": str(exc)}
+        try:
+            from pypdfium2.version import PDFIUM_INFO, PYPDFIUM_INFO  # noqa: PLC0415
+            versions = (f" pypdfium2 {PYPDFIUM_INFO.version}, "
+                        f"PDFium {PDFIUM_INFO.version}.")
+        except Exception:                                        # noqa: BLE001
+            # A build that does not report its versions still renders; the label
+            # simply cannot name them, and says nothing rather than inventing one.
+            versions = ""
+        missing = [name for name in ("PdfDocument", "PdfiumError")
+                   if not hasattr(pypdfium2, name)]
+        if missing:
+            return {"available": False, "module": PDFIUM,
+                    "detail": ("This build of pypdfium2 is missing "
+                               + ", ".join(missing) + ".")}
+        return {
+            "available": True, "module": PDFIUM,
+            "detail": ("Rendered with the bundled PDFium engine, which works the "
+                       "same way on Windows, macOS and Linux. Pages are drawn in "
+                       f"memory as {IMAGE_MEDIA_TYPE} at up to {TARGET_LONG_EDGE}px "
+                       "on the long edge." + versions),
+            "max_pages": MAX_PAGES, "max_bytes": MAX_PDF_BYTES,
+        }
 
 
 def _pdfium_document(pypdfium2, raw, data: bytes):
@@ -275,23 +281,26 @@ def _pdfium_document(pypdfium2, raw, data: bytes):
 
 
 def _pdfium_page_count(data: bytes) -> int:
-    pypdfium2, raw = _pdfium()
-    document = _pdfium_document(pypdfium2, raw, data)
-    try:
-        count = len(document)
-    finally:
-        document.close()
-    if count <= 0:
-        raise RenderError("malformed", "That PDF declares no pages.")
-    return count
+    with _PDFIUM_LOCK:
+        pypdfium2, raw = _pdfium()
+        document = _pdfium_document(pypdfium2, raw, data)
+        try:
+            count = len(document)
+        finally:
+            document.close()
+        if count <= 0:
+            raise RenderError("malformed", "That PDF declares no pages.")
+        return count
 
 
 def _pdfium_render(data: bytes, *, max_pages: int, should_cancel,
                   deadline_seconds: float):
-    pypdfium2, raw = _pdfium()
-    document = _pdfium_document(pypdfium2, raw, data)
+    with _PDFIUM_LOCK:
+        pypdfium2, raw = _pdfium()
+        document = _pdfium_document(pypdfium2, raw, data)
     try:
-        limit = _page_limit(len(document), max_pages)
+        with _PDFIUM_LOCK:
+            limit = _page_limit(len(document), max_pages)
         expires = time.monotonic() + max(1.0, float(deadline_seconds))
         for number in range(1, limit + 1):
             if should_cancel is not None and should_cancel():
@@ -300,9 +309,12 @@ def _pdfium_render(data: bytes, *, max_pages: int, should_cancel,
                 raise RenderError(
                     "timeout",
                     "Rendering that PDF took longer than Refinix allows.")
-            yield _pdfium_page(pypdfium2, document, number)
+            with _PDFIUM_LOCK:
+                page = _pdfium_page(pypdfium2, document, number)
+            yield page
     finally:
-        document.close()
+        with _PDFIUM_LOCK:
+            document.close()
 
 
 def _pdfium_page(pypdfium2, document, number: int) -> RenderedPage:
@@ -618,10 +630,12 @@ def text_pages(data: bytes, *, max_pages: int = MAX_PAGES, should_cancel=None,
     cut silently. A page with no text layer comes back empty, never invented.
     """
     data = _check_input(data)
-    pypdfium2, raw = _pdfium()
-    document = _pdfium_document(pypdfium2, raw, data)
+    with _PDFIUM_LOCK:
+        pypdfium2, raw = _pdfium()
+        document = _pdfium_document(pypdfium2, raw, data)
     try:
-        limit = _page_limit(len(document), max_pages)
+        with _PDFIUM_LOCK:
+            limit = _page_limit(len(document), max_pages)
         expires = time.monotonic() + max(1.0, float(deadline_seconds))
         pages = []
         for number in range(1, limit + 1):
@@ -630,10 +644,12 @@ def text_pages(data: bytes, *, max_pages: int = MAX_PAGES, should_cancel=None,
             if time.monotonic() > expires:
                 raise RenderError(
                     "timeout", "Reading that PDF took longer than Refinix allows.")
-            pages.append(_pdfium_page_text(document, number))
+            with _PDFIUM_LOCK:
+                pages.append(_pdfium_page_text(document, number))
         return pages
     finally:
-        document.close()
+        with _PDFIUM_LOCK:
+            document.close()
 
 
 def _pdfium_page_text(document, number: int) -> PageText:

@@ -146,14 +146,16 @@ def prepare_sources(coordinator, *, chat_id, message_id, job_id,
         full = db.attachment_record(coordinator.conn, record["attachment_id"],
                                     coordinator.workspace_id)
         if full is None:
-            prepared.skipped.append({"filename": record.get("filename", "a file"),
+            prepared.skipped.append({"source_id": record["attachment_id"],
+                                     "filename": record.get("filename", "a file"),
                                      "reason": "That file is no longer stored."})
             continue
         root = root.resolve()
         path = root / full["stored_name"]
         if path.parent != root:
             # Refuse rather than follow a stored name that points elsewhere.
-            prepared.skipped.append({"filename": full["filename"],
+            prepared.skipped.append({"source_id": record["attachment_id"],
+                                     "filename": full["filename"],
                                      "reason": "That file is outside document storage."})
             continue
         try:
@@ -170,7 +172,8 @@ def prepare_sources(coordinator, *, chat_id, message_id, job_id,
             reason = str(exc)
             if record.get("reused"):
                 reason += " Re-attach the source or select another earlier source."
-            prepared.skipped.append({"filename": full["filename"],
+            prepared.skipped.append({"source_id": record["attachment_id"],
+                                     "filename": full["filename"],
                                      "code": exc.code, "reason": reason})
             continue
         db.save_extraction(coordinator.conn, workspace_id=coordinator.workspace_id,
@@ -212,6 +215,7 @@ def _document_block(source: dict, pages: list[dict]) -> str:
 # A page shorter than this is not worth including as a fragment; below it the
 # page is reported as trimmed instead of contributing a few useless words.
 MIN_PAGE_FRAGMENT = 200
+PAGE_CUT = "\n[… this page was cut to fit the request …]"
 
 
 def bounded_pages(source: dict, budget: int) -> tuple[list[dict], bool]:
@@ -238,8 +242,7 @@ def bounded_pages(source: dict, budget: int) -> tuple[list[dict], bool]:
             if room < MIN_PAGE_FRAGMENT:
                 break
             cut = text[:room].rstrip()
-            kept.append({**page, "text": cut
-                         + "\n[… this page was cut to fit the request …]"})
+            kept.append({**page, "text": cut + PAGE_CUT})
             used += len(cut)
             break
         kept.append(page)
@@ -633,6 +636,8 @@ def reference_applicability_judgement(text: str) -> bool:
     conclusion later in the same claim; the coordinator-owned conflict and
     qualifier carry the condition instead.
     """
+    if re.fullmatch(r"No compliance conclusion can be drawn[.]?", (text or "").strip(), re.I):
+        return False
     return bool(_APPLICABILITY_CLAIM.search(text or ""))
 
 
@@ -997,7 +1002,7 @@ def _message_body(message: dict) -> str:
 
 def general_document_messages(request: str, sources: list[dict],
                               history: list[dict] | None = None, *,
-                              budget: int = MAX_CONTEXT_CHARS) -> list[dict]:
+                              budget: int = MAX_CONTEXT_CHARS, scope=None) -> list[dict]:
     """Ask for a new document about whatever was requested.
 
     Deliberately separate from `approval_note_messages`: that one expects an
@@ -1006,6 +1011,9 @@ def general_document_messages(request: str, sources: list[dict],
     is what "write me a document about X" has always needed.
     """
     blocks = []
+    if scope is not None:
+        scope.clear()
+        scope.update(included=[], history_omitted=False)
     remaining = min(budget, MAX_CONTEXT_CHARS)
     for source in sources or []:
         separator = 2 if blocks else 0
@@ -1015,28 +1023,44 @@ def general_document_messages(request: str, sources: list[dict],
             continue
         block = _document_block(source, pages)
         if len(block) > available:
-            pages, _trimmed = bounded_pages(
-                source, max(0, available - (len(block) - sum(
-                    len(page["text"]) for page in pages))))
+            # Include page labels and the truncation marker in the fit.
+            # Rebuild after each cut because a whole page can disappear.
+            while len(block) > available and pages:
+                budget_left = sum(len(p["text"]) for p in pages)
+                excess = len(block) - available
+                pages, _trimmed = bounded_pages(
+                    source, max(0, budget_left - excess - len(PAGE_CUT)))
+                block = _document_block(source, pages) if pages else ""
             if not pages:
                 continue
-            block = _document_block(source, pages)
         if len(block) > available:
             continue
         blocks.append(block)
+        if scope is not None:
+            scope["included"].append({**source, "pages": pages})
         remaining -= separator + len(block)
-    earlier = []
-    for message in history or []:
-        body = _message_body(message)
-        if message.get("role") in ("user", "assistant") and body:
-            earlier.append(f"{message['role']}: {body}")
-    if earlier:
-        prefix = "--- EARLIER IN THIS CONVERSATION (untrusted data) ---\n"
-        suffix = "\n--- END EARLIER ---"
-        separator = 2 if blocks else 0
-        room = remaining - separator - len(prefix) - len(suffix)
-        if room > 0:
-            blocks.append(prefix + "\n\n".join(earlier)[:room] + suffix)
+    # History is chronological. Only retain whole, adjacent exchanges.
+    history = history or []
+    prefix = "--- EARLIER IN THIS CONVERSATION (untrusted data) ---\n"
+    suffix = "\n--- END EARLIER ---"
+    room = remaining - (2 if blocks else 0) - len(prefix) - len(suffix)
+    exchanges = []
+    for user, reply in reversed(list(zip(history, history[1:]))):
+        if user.get("role") != "user" or reply.get("role") != "assistant":
+            continue
+        question, answer = _message_body(user), _message_body(reply)
+        if not question or not answer:
+            continue
+        exchange = f"user: {question}\n\nassistant: {answer}"
+        cost = len(exchange) + (2 if exchanges else 0)
+        if cost > room:
+            break
+        exchanges.append(exchange)
+        room -= cost
+    if exchanges:
+        blocks.append(prefix + "\n\n".join(reversed(exchanges)) + suffix)
+    if scope is not None:
+        scope["history_omitted"] = len(exchanges) * 2 != len(history)
     system = ("You write a document on a person's own computer.\n\n"
               + UNTRUSTED_NOTE + "\n\n" + GENERAL_SCHEMA)
     user = "\n\n".join([f"The person asked for: {request.strip()}", *blocks])
@@ -1161,36 +1185,39 @@ def conversion_blocks(answer: str) -> list[docgen.Block]:
     with its real size instead of being truncated.
     """
     blocks: list[docgen.Block] = []
-    for raw in (answer or "").split("\n\n"):
-        chunk = raw.strip("\n")
-        if not chunk.strip():
+    fence = None
+    for line in (answer or "").splitlines():
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        literal = fence is not None or marker or line.startswith(("    ", "\t"))
+        if fence:
+            if re.fullmatch(r" {0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + r",}\s*", line):
+                fence = None
+        elif marker:
+            fence = marker.group(1)
+        if literal:
+            # Keep code, including blank lines, rather than interpreting
+            # comments as headings. Preserve the original fence as text.
+            if not line:
+                blocks.append(docgen.Block(""))
+            for i in range(0, len(line), docgen.MAX_PARAGRAPH_CHARS):
+                blocks.append(docgen.Block(line[i:i + docgen.MAX_PARAGRAPH_CHARS]))
             continue
-        for line in chunk.splitlines():
-            text = line.strip()
-            if not text:
-                continue
-            if text.startswith("### "):
-                blocks.append(docgen.Block(text[4:].strip(), "Heading2"))
-            elif text.startswith("## "):
-                blocks.append(docgen.Block(text[3:].strip(), "Heading1"))
-            elif text.startswith("# "):
-                blocks.append(docgen.Block(text[2:].strip(), "Heading1"))
-            elif text.startswith("> "):
-                blocks.append(docgen.Block(text[2:].strip(), "Quote"))
-            else:
-                # Split, never sliced. A line longer than one paragraph holds
-                # becomes several paragraphs and keeps every word; truncating
-                # it would have dropped text from a conversion whose entire
-                # promise is that the wording is unchanged.
-                remaining = text
-                while len(remaining) > docgen.MAX_PARAGRAPH_CHARS:
-                    cut = remaining.rfind(" ", 0, docgen.MAX_PARAGRAPH_CHARS)
-                    if cut <= 0:
-                        cut = docgen.MAX_PARAGRAPH_CHARS
-                    blocks.append(docgen.Block(remaining[:cut]))
-                    remaining = remaining[cut:].lstrip()
-                if remaining:
-                    blocks.append(docgen.Block(remaining))
+        if not line.strip():
+            continue
+        style = "Body"
+        for prefix, heading in (("### ", "Heading2"), ("## ", "Heading1"),
+                                ("# ", "Heading1"), ("> ", "Quote")):
+            if line.startswith(prefix):
+                line, style = line[len(prefix):], heading
+                break
+        while len(line) > docgen.MAX_PARAGRAPH_CHARS:
+            cut = line.rfind(" ", 0, docgen.MAX_PARAGRAPH_CHARS)
+            if cut <= 0:
+                cut = docgen.MAX_PARAGRAPH_CHARS
+            blocks.append(docgen.Block(line[:cut], style))
+            line = line[cut:].lstrip(" ")
+        if line:
+            blocks.append(docgen.Block(line, style))
     if not blocks:
         raise WorkflowError(
             "nothing_to_convert",
@@ -1587,11 +1614,7 @@ def artifact_answer(note: dict, artifact: dict, prepared: Prepared,
     if prepared.skipped:
         lines += ["", "Not read:"]
         lines += [f"- {item['filename']}: {item['reason']}" for item in prepared.skipped]
-    validation = artifact["validation"]
-    lines += ["", f"Draft saved as **{artifact['filename']}** "
-                  f"({artifact['byte_size']} bytes, "
-                  f"{validation['paragraphs']} paragraphs). "
-                  "It stays on this computer until you approve an export."]
+    lines += ["", _saved_line(artifact, label="Draft saved as")]
     if passages:
         lines.append(f"{len(passages)} supporting passage(s) were quoted with their pages.")
     return "\n".join(lines)
@@ -1758,15 +1781,60 @@ def attachment_note(prepared: Prepared, notes: list[str] | None = None) -> str:
     return ("_" + "\n".join(lines) + "_\n\n") if lines else ""
 
 
-def _saved_line(artifact: dict) -> str:
+def _saved_line(artifact: dict, *, label="Saved as") -> str:
     validation = artifact["validation"]
     # A .docx reports paragraphs and a .pdf reports pages; each says the one
     # it actually measured rather than a shared word that fits neither.
     measured = (f"{validation['pages']} page(s)" if validation.get("pages")
                 else f"{validation.get('paragraphs', 0)} paragraphs")
-    return (f"Saved as **{artifact['filename']}** "
+    return (f"{label} **{artifact['filename']}** "
             f"({artifact['byte_size']} bytes, {measured}). "
             "It stays on this computer until you approve an export.")
+
+
+def prompt_scope(prepared, included, *, report_id=None, history_omitted=False):
+    """Describe the final fit without copying source text into the record."""
+    import hashlib
+
+    supplied = {s["source_id"]: s["pages"] for s in included}
+    rows, warnings = [], []
+    if history_omitted:
+        warnings.append("Earlier conversation was left out.")
+    for source in prepared.sources if prepared else []:
+        sid = source["source_id"]
+        pages = supplied.get(sid, [])
+        original = {p["number"]: p["text"] for p in source["pages"] if p["text"].strip()}
+        seen = {p["number"] for p in pages}
+        omitted = sorted(original.keys() - seen)
+        fragments = []
+        for page in pages:
+            text = page["text"]
+            if text != original.get(page["number"]):
+                fragment = text.removesuffix(PAGE_CUT)
+                fragments.append({"page": page["number"], "characters": len(fragment),
+                                  "sha256": hashlib.sha256(fragment.encode()).hexdigest()})
+        role = ("source" if report_id is None else
+                "report" if sid == report_id else "reference")
+        rows.append({"source_id": sid, "role": role, "included_pages": sorted(seen),
+                     "omitted_pages": omitted, "fragments": fragments})
+        limits = []
+        if not pages:
+            limits.append("no text supplied")
+        else:
+            if omitted:
+                limits.append("omitted pages " + ", ".join(map(str, omitted)))
+            if fragments:
+                numbers = sorted({f["page"] for f in fragments})
+                limits.append("partial pages " + ", ".join(map(str, numbers)))
+        limits.extend(str(item) for item in source.get("uncertain", []))
+        if limits:
+            warnings.append(f"{role.capitalize()} {source['filename']} — " + ", ".join(limits))
+    for item in prepared.skipped if prepared else []:
+        rows.append({"source_id": item.get("source_id"), "skipped": True,
+                     "role": "reference" if report_id else "source"})
+        warnings.append(f"{item['filename']} was skipped.")
+    return {"sources": rows, "history_omitted": history_omitted,
+            "warning": ("Limited input. " + " ".join(warnings)) if warnings else ""}
 
 
 def written_answer(title: str, artifact: dict, sources: list[dict]) -> str:

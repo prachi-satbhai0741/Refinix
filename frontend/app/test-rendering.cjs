@@ -346,6 +346,11 @@ test('markdown preserves starts, continuation paragraphs, nesting, mixed lists a
   };
   vm.runInContext(readFileSync(`${__dirname}/markdown.js`, 'utf8').replace('export function', 'function'), scope);
   const root = document.createElement('div'); scope.root = root;
+  scope.input = '~~~~js\n~~~\n~~~~oops\nbody\n~~~~~';
+  vm.runInContext('renderMarkdown(root, input)', scope);
+  assert.equal(root.children.length, 1);
+  assert.equal(root.children[0].tag, 'div');
+  root.children.length = 0;
   scope.input = '3. third\n\n   continued paragraph\n\n4. fourth\n  - nested\n  7. nested ordered\n\n1. deliberate restart\n- mixed\n\n<script>inert</script>';
   vm.runInContext('renderMarkdown(root, input)', scope);
   const all = el => [el, ...el.children.filter(c => typeof c !== 'string').flatMap(all)];
@@ -357,4 +362,23 @@ test('markdown preserves starts, continuation paragraphs, nesting, mixed lists a
   assert.ok(nodes.some(n => n.children.includes('<script>inert</script>')));
   assert.equal(root.children.filter(n => n.tag === 'ol').length, 2);
   assert.equal(root.children.at(-2).tag, 'ul');
+});
+
+test('a rejected chat switch preserves the active send target', async () => {
+  const p = page();
+  const switchChat = p.run("chatId='A'; openChat('B')");
+  await tick();
+  p.requests.shift().fail('offline');
+  await switchChat.catch(() => {});
+  assert.equal(p.run('chatId'), 'A');
+});
+
+test('reopened files show only the extraction evidence for this turn', () => {
+  const p = page();
+  p.run("icon=()=>document.createElement('span')");
+  const labels = p.run("attachmentRow({filename:'bad.txt',byte_size:1,extracted:false},null).textContent");
+  assert.match(labels, /extraction unknown/);
+  assert.doesNotMatch(labels, /read|recorded/);
+  const partial = p.run("attachmentRow({filename:'partial.txt',byte_size:1,extracted:true,extraction_notes:['Page 3 missing']},null).textContent");
+  assert.match(partial, /Page 3 missing/);
 });

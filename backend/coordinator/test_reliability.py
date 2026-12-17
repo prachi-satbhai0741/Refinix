@@ -9,6 +9,38 @@ from backend.coordinator.test_execution4a import Harness
 
 
 class TestReliabilitySources(Harness):
+    def test_stale_selection_cannot_create_a_turn(self):
+        before = db.draft_selection(self.c.conn, self.chat)
+        record = self.attach('selected.txt', b'first')
+        for ids in ([], [record["attachment_id"]]):
+            with self.assertRaises(server.RequestError):
+                self.c.submit(self.chat, "read it", attachment_ids=ids,
+                              slot_revision=before["revision"])
+        self.assertEqual(self.c.chat_messages(self.chat), [])
+        self.assertEqual(len(db.draft_selection(self.c.conn, self.chat)["attachments"]), 1)
+
+    def test_chat_source_queries_do_not_grow_with_turn_count(self):
+        self._sent_source()
+        def trace():
+            calls = []
+            self.c.conn.set_trace_callback(calls.append)
+            try:
+                rows = self.c.chat_messages(self.chat, with_attachments=True)
+                self.assertEqual(sum(len(r["attachments"]) for r in rows), 1)
+            finally:
+                self.c.conn.set_trace_callback(None)
+            return len(calls)
+        def add_turns(n):
+            for _ in range(n):
+                job = db.create_job(self.c.conn, workspace_id=self.c.workspace_id,
+                                    chat_id=self.chat, request="question")
+                db.add_message(self.c.conn, self.chat, "user", "question", job_id=job)
+        add_turns(49)
+        count = trace()
+        add_turns(450)
+        self.assertEqual(trace(), count)
+
+
     def test_missing_transcription_source_stops_before_remote_routing(self):
         job = self.send('Complete the OCR')
         with patch.object(self.c, 'choose_route', return_value=dispatch.Route(
@@ -59,7 +91,10 @@ class TestReliabilitySources(Harness):
             self.c._run(follow, self.chat)
         self.assertIn('Literal source 17.', str(stream.messages))
         self.assertIn('Reused', self.last_answer())
-        self.assertEqual(self.c.chat_messages(self.chat, True)[-2]['attachments'][0]['attachment_id'], record['attachment_id'])
+        history = self.c.chat_messages(self.chat, True)
+        self.assertFalse(history[0]['attachments'][0]['extracted'])
+        self.assertTrue(history[-2]['attachments'][0]['extracted'])
+        self.assertEqual(history[-2]['attachments'][0]['attachment_id'], record['attachment_id'])
 
     def _sent_source(self, name='source.txt'):
         record = self.attach(name, b'literal source')

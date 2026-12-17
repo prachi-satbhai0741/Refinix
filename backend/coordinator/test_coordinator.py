@@ -256,7 +256,7 @@ class TestLocalBoundary(unittest.TestCase):
             c = Coordinator(Path(directory) / 'state.sqlite3')
             chat = db.create_chat(c.conn, c.workspace_id, 'race')
             entered, release, deleting = Event(), Event(), Event()
-            create = db.create_job
+            create = db._create_job
             def paused_create(*args, **kwargs):
                 entered.set()
                 if not release.wait(3):
@@ -265,7 +265,7 @@ class TestLocalBoundary(unittest.TestCase):
             def remove():
                 deleting.set()
                 db.delete_chat(c.conn, chat)
-            with patch.object(db, 'create_job', paused_create), patch.object(c, '_run'), ThreadPoolExecutor(2) as pool:
+            with patch.object(db, '_create_job', paused_create), patch.object(c, '_run'), ThreadPoolExecutor(2) as pool:
                 submitted = pool.submit(c.submit, chat, 'keep')
                 self.assertTrue(entered.wait(3))
                 removed = pool.submit(remove)
@@ -300,9 +300,14 @@ class TestLocalBoundary(unittest.TestCase):
                             'draft_text': '  send this\n'}
                     h = self.handler(json.dumps(body).encode())
                     h.path, h.coordinator = '/v1/messages', c
-                    with patch.object(c, 'submit', return_value=db.new_id()), patch.object(h, '_json') as reply:
+                    with patch.object(c, '_run'), patch.object(h, '_json') as reply:
                         h.do_POST()
+                        self.assertEqual(c.writers.wait_idle(3), [])
                     self.assertEqual(reply.call_args.args[1], 202)
+                    receipt = reply.call_args.args[0]
+                    self.assertEqual(receipt["chat_id"], chat)
+                    self.assertEqual(receipt["attachment_ids"], [])
+                    db.set_job_state(c.conn, receipt["job_id"], "failed")
                     self.assertEqual(db.get_draft(c.conn, draft_id),
                                      '' if saved.strip() == 'send this' else saved)
             c.conn.close()

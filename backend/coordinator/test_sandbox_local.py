@@ -581,6 +581,23 @@ class TestCodeWorkflow(SimulatedLinux, Base):
                  if a["action"] == "code.apply_mode"]
         self.assertEqual(modes[0]["detail"]["mode"], "sandbox_validated")
 
+    def test_job_cancel_reaches_validation_only(self):
+        proposal = self.propose_local()
+        host = self.use_sandbox(PASS)
+        original = host.popen
+
+        def stop(argv):
+            job = self.c.active_jobs()[0]
+            self.c.request_cancel(job["job_id"])
+            self.assertTrue(self.c.code._cancels[self.repo_id].is_set())
+            return original(argv)
+
+        host.popen = stop
+        record = self.validate(proposal)
+        self.assertFalse(record["passed"])
+        self.assertEqual(self.c.active_jobs(), [])
+        self.assertEqual(self.c.code._job_cancels, {})
+
     def test_a_validation_can_be_cancelled_from_the_code_surface(self):
         proposal = self.propose_local()
         host = self.use_sandbox(PASS)

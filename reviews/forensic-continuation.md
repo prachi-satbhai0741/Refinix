@@ -1,6 +1,6 @@
 # Continuation results and residual qualification work
 
-This is the pre-remediation baseline. See the [Batch 0 run](forensic-batch-0.md) for current outcomes.
+This is the pre-remediation baseline. See the [Batch 0 run](forensic-batch-0.md) and [Batch 1 results](forensic-batch-1.md) for subsequent outcomes.
 
 14 December 2026 · yug · cc5de37dd76f8fb9bf68a6365982a3f200174ad0
 

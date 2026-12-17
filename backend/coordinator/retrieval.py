@@ -217,18 +217,18 @@ def search(conn: sqlite3.Connection, *, workspace_id: str, source_ids: list[str]
             "This computer's SQLite build has no full-text search, so Refinix "
             "cannot look inside documents. Missing prerequisite: SQLite with FTS5.")
     match = build_match(question)
-    placeholders = ",".join("?" for _ in source_ids)
-    rows = conn.execute(
-        f"SELECT p.source_id, p.filename, p.page, p.text, bm25(document_pages_fts) AS rank"
-        f" FROM document_pages_fts f"
-        f" JOIN document_pages p ON p.rowid = f.rowid"
-        f" WHERE document_pages_fts MATCH ? AND p.workspace_id = ?"
-        f"   AND p.source_id IN ({placeholders})"
-        # bm25 is ascending-best. Source and page break ties, so the order is
-        # the same every time rather than whatever the table returns.
-        f" ORDER BY rank ASC, p.source_id ASC, p.page ASC"
-        f" LIMIT ?",
-        (match, workspace_id, *source_ids, limit * 4)).fetchall()
+    # Bound each candidate set before merging. A high-ranking document
+    # cannot evict every match from the other selected documents.
+    if limit <= 0:
+        return []
+    rows = []
+    for source_id in dict.fromkeys(source_ids):
+        rows.extend(conn.execute(
+            "SELECT p.source_id, p.filename, p.page, p.text, bm25(document_pages_fts) AS rank"
+            " FROM document_pages_fts f JOIN document_pages p ON p.rowid = f.rowid"
+            " WHERE document_pages_fts MATCH ? AND p.workspace_id=? AND p.source_id=?"
+            " ORDER BY rank, p.page, p.rowid LIMIT ?",
+            (match, workspace_id, source_id, min(limit, MAX_PER_SOURCE))).fetchall())
 
     # Round-robin across sources so one long document cannot take every slot.
     by_source: dict[str, list[Passage]] = {}

@@ -15,7 +15,7 @@ documented Win32 behaviours rather than from a weaker re-reading of paths:
   checked, so a symlink, a junction, a mount point or any other reparse tag is
   refused — including one substituted a microsecond before the open, because
   the handle already names the substituted object.
-* **A handle opened without `FILE_SHARE_DELETE` blocks rename and delete.**
+* **A list-access directory handle opened without `FILE_SHARE_DELETE` blocks rename and delete.**
   Every ancestor's handle is held open for the whole operation, so no
   component of the prefix can be swapped while it is in use. That is what
   makes opening the next component *by full path* equivalent to `openat`:
@@ -53,11 +53,9 @@ from dataclasses import dataclass
 # --- CreateFileW ---------------------------------------------------------
 GENERIC_READ = 0x80000000
 GENERIC_WRITE = 0x40000000
-# Enough to open a handle and read its metadata, and nothing else. Used for
-# every directory in the chain: a handle with no access still takes part in
-# share-mode arbitration, so it pins the name just as well, while
-# `FILE_FLAG_BACKUP_SEMANTICS` — which a directory open requires — cannot
-# override a single file permission on the way.
+# Zero-access metadata opens do not participate in delete sharing. Request
+# list access on each pinned directory and fail closed if it is denied.
+FILE_LIST_DIRECTORY = 0x00000001
 METADATA_ONLY = 0
 # Deliberately without FILE_SHARE_DELETE: that omission is what stops another
 # process renaming or deleting a component while Refinix is inside it.
@@ -476,7 +474,7 @@ def _directory(api: Api, path: str, *, symlink_reason: str,
     component below it are opened with identical flags and checked in the
     same order — the two differ only in the words their refusals use.
     """
-    handle = api.open(path, access=METADATA_ONLY, share=SHARE_READ_WRITE,
+    handle = api.open(path, access=FILE_LIST_DIRECTORY, share=SHARE_READ_WRITE,
                       disposition=OPEN_EXISTING,
                       flags=FILE_FLAG_BACKUP_SEMANTICS
                       | FILE_FLAG_OPEN_REPARSE_POINT)

@@ -4,6 +4,55 @@
 
 **The targeted regressions pass locally. The release gate remains open.** Verification files, tests, the development-only renderer fixture and audit reports changed. No shipped code, protected documentation, provenance manifest, installed dependency, access policy or Git history changed. The [previous run](forensic-continuation.md) remains the baseline. The findings and matrix preserve their original dispositions at that commit.
 
+## Clean LF verification
+
+15 December 2026 · Windows · Python 3.13.2 · Git 2.49.0.windows.1 · Batch 0 commit `ff9408f76974a3b854189ee68a7ade45539ab06b`
+
+**Both previously failing methods passed in a fresh local checkout.** The original workspace still reproduces both failures. The two results below were isolated from the uncommitted Batch 1 changes.
+
+| Check | Original workspace | Clean LF checkout |
+|---|---|---|
+| Desktop checkout line endings | Failed. 140 of 370 index-LF paths had CRLF bytes. | Passed. All 370 had LF bytes. |
+| C07 provenance | Failed. Seven of nine file digests differed. | Passed. All nine raw SHA-256 digests matched. |
+| Entire C07 module | Previous run had one failing method. | 33 passed, including the provenance method. |
+
+The clean run covered **34 distinct methods with zero failures, errors or skips**. The individual provenance rerun overlaps the module. Keep the original suite totals below separate. Hosted and native qualification remain open.
+
+A temporary local clone used detached HEAD, no hard links and clone-local LF settings. Before and after testing, Git status was empty and all 412 tracked files matched their committed blob IDs byte for byte. The two named methods were also rerun in the original workspace. No checkout settings were changed there.
+
+An independent comparison found that converting CRLF to LF in memory accounted for all seven differing fixture payloads. The manifest itself also had CRLF in the original workspace. A first diagnostic expected identical raw manifest bytes and failed after all tests had passed. A repeat confirmed identical parsed JSON and a line-ending-only difference in that file too. Every provenance test used the original raw input bytes of its own checkout. No fixture or manifest was regenerated.
+
+### Independent repeat · 15 December 2026
+
+A new disposable clone of the same revision reproduced all 34 passes without skips. All 370 index-LF paths had LF on disk, all 412 blob IDs matched before and after testing, and the checkout stayed clean. The original workspace again failed both methods. Of the 370 index-LF paths there, 230 had LF and 140 had CRLF.
+
+The seven C07 payloads differing only in line endings were `code/expected.json`, `code/pumpcheck/pumpcheck/__init__.py`, `code/pumpcheck/pumpcheck/limits.py`, `code/pumpcheck/tests/test_limits.py`, `documents/expected.json`, `documents/inspection-report.txt` and `documents/sop-mech-014.txt`. The other two payloads matched byte for byte. The separate manifest comparison confirmed identical JSON. No repeat was added to the historical totals.
+
+### Reproduction
+
+Run from the repository root with a new temporary destination. Only the local repository is needed.
+
+```powershell
+$revision = 'ff9408f76974a3b854189ee68a7ade45539ab06b'
+$destination = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+git clone --no-hardlinks --revision=$revision --config core.autocrlf=false --config core.eol=lf . $destination
+if ($LASTEXITCODE) { throw 'Clone failed' }
+Push-Location $destination
+try {
+    git rev-parse HEAD
+    git status --porcelain --untracked-files=all
+    git ls-files --eol
+    python -B -m unittest -v desktop.test_build.TestCheckoutKeepsTheCommittedBytes.test_this_checkout_kept_the_stored_line_endings
+    python -B -m unittest -v fixtures.c07.test_fixtures.TestProvenance.test_every_file_matches_its_recorded_hash
+    python -B -m unittest -v fixtures.c07.test_fixtures
+    git status --porcelain --untracked-files=all
+} finally {
+    Pop-Location
+}
+```
+
+The verification harness additionally compared each raw file's Git blob hash with `git ls-tree -r -z HEAD`. It removed the disposable checkout afterward.
+
 ## What changed
 
 | ID | Implementation and local evidence | Remaining gate |
@@ -41,7 +90,7 @@ The first Batch 0 pass had 2,457 passes, 12 failures, 32 method errors and 61 sk
 
 Method counts include 46 externally adapted cases plus the seven timer-independent response checks described above. The 32 adapted shell wrapper and host-guard cases passed on this run without timeout. Three hard-link checks and a junction passed after isolated authorized retries. The standalone checkout test failed and supersedes its combined-run skip. The desktop helper crash is now a passing outcome. Subtests, failed launch attempts, diagnostic controls and repeated runs are counted once at most. Windows Python 3.13.2 and Node 22.17.1. These local versions differ from the full CI matrix.
 
-- **Two failures** remain in desktop.test_build.TestCheckoutKeepsTheCommittedBytes and fixtures.c07.test_fixtures.TestProvenance. The first flags 140 index-LF paths with CRLF worktree bytes. The second reports seven changed digests in one method. All 33 fixture tests passed with the revised test apparatus and committed fixture content. No provenance changes, production edits or relaxed byte comparisons.
+- **Two failures in the original workspace** occurred in desktop.test_build.TestCheckoutKeepsTheCommittedBytes and fixtures.c07.test_fixtures.TestProvenance. The first flags 140 index-LF paths with CRLF worktree bytes. The second reports seven changed digests in one method. All 33 fixture tests passed with the revised test apparatus and committed fixture content. No provenance changes, production edits or relaxed byte comparisons.
 - **Zero method errors.** The 32 originally errored cases were either exercised with suitable fixtures or reported as needing an unavailable host facility. A skip is not credited as a pass.
 - **75 skips.** The prior 61 plus six symlink cases across engine, ownership, provisioning and sandbox, three Linux launcher cases, one POSIX archive mode case, two timer cases and two workflow cases. See [coordinator](forensic-coordinator-results.md), [release](forensic-release-followup.md) and [worker](forensic-worker-followup.md) for the original environment constraints.
 - **108 unexecuted selections.** The [prior exclusions](forensic-continuation.md#reconciliation-to-source) still apply. Two desktop tests create Git commits in throwaway repositories. The remaining 106 require missing TUF tooling or Debian facilities. No dependency installation, host changes, live models, signing, real updates, remote devices or deployment were used.

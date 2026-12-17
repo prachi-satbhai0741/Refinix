@@ -18,7 +18,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend.coordinator import code_service, db, policy, repo
-from backend.coordinator.server import Coordinator
+from backend.coordinator.server import Coordinator, LaunchError
 
 
 ORIGINAL = {
@@ -114,6 +114,133 @@ class Base(unittest.TestCase):
 # --------------------------------------------------------------------------
 # Binding
 # --------------------------------------------------------------------------
+
+class TestBatchOne(Base):
+    def test_pending_page_ignores_expired_history(self):
+        proposal = self.proposal()
+        for _ in range(20):
+            self.ask(proposal)
+            with self.c.conn:
+                self.c.conn.execute("UPDATE approvals SET expires_at='2000-01-01T00:00:00Z'")
+        fresh = self.ask(proposal)
+        self.assertEqual([a["approval_id"] for a in db.pending_approvals(
+            self.c.conn, self.c.workspace_id)], [fresh["approval_id"]])
+
+    def test_case_policy_preserves_spelling(self):
+        for path in (".GiT/config", "vEnV/a.py", ".eNv", "ID_RSA", "Secrets.YAML"):
+            with self.subTest(path=path), self.assertRaises(repo.RepositoryError):
+                repo.normalise_relative(path)
+        self.assertEqual(repo.normalise_relative(" Δ.py"), " Δ.py")
+
+    def test_rollback_keeps_attachment_bytes(self):
+        import sqlite3
+        chat = db.create_chat(self.c.conn, self.c.workspace_id, "test")
+        root = self.c.attachments_root
+        db.add_attachment(self.c.conn, root, workspace_id=self.c.workspace_id,
+                          chat_id=chat, filename="test.txt", data=b"keep")
+        file, = root.iterdir()
+        self.c.conn.execute("CREATE TEMP TRIGGER refuse BEFORE DELETE ON chats "
+                            "BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.delete_chat(self.c.conn, chat, root)
+        self.assertEqual(file.read_bytes(), b"keep")
+
+    def test_foreign_binding_cannot_commit_a_rolled_back_turn(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        chat = db.code_chat(self.c.conn, self.c.workspace_id)
+        entered = Event()
+
+        def bind():
+            entered.set()
+            db.set_conversation_repo(self.c.conn, chat, self.c.workspace_id, self.repo_id)
+
+        with ThreadPoolExecutor(1) as pool:
+            with db.LOCK:
+                try:
+                    self.c.conn.execute("UPDATE chats SET title='rollback' WHERE chat_id=?", (chat,))
+                    pending = pool.submit(bind)
+                    self.assertTrue(entered.wait(2))
+                    self.assertRaises(TimeoutError, pending.result, 0.1)
+                finally:
+                    self.c.conn.rollback()
+            pending.result(2)
+        row = db.code_conversation(self.c.conn, chat, self.c.workspace_id)
+        self.assertNotEqual(row["title"], "rollback")
+        self.assertEqual(row["repo_id"], self.repo_id)
+
+    def test_failed_cleanup_acknowledgement_can_be_replayed(self):
+        chat = db.create_chat(self.c.conn, self.c.workspace_id, "test")
+        root = self.c.attachments_root
+        record = db.add_attachment(self.c.conn, root, workspace_id=self.c.workspace_id,
+                                   chat_id=chat, filename="test.txt", data=b"keep")
+        self.c.conn.execute("CREATE TEMP TRIGGER refuse BEFORE DELETE ON meta "
+                            "BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        db.delete_attachment(self.c.conn, root, record["attachment_id"])
+        self.assertEqual(list(root.iterdir()), [])
+        self.assertEqual(db.pending_cleanup(self.c.conn), 1)
+        self.restart()
+        self.assertEqual(db.pending_cleanup(self.c.conn), 0)
+
+    def test_cleanup_retries_only_committed_removals_on_restart(self):
+        chat = db.create_chat(self.c.conn, self.c.workspace_id, "test")
+        root = self.c.attachments_root
+        for name in ("one.txt", "two.txt"):
+            db.add_attachment(self.c.conn, root, workspace_id=self.c.workspace_id,
+                              chat_id=chat, filename=name, data=b"keep")
+        unlink = db._unlink_stored
+        calls = []
+
+        def fail_second(folder, name):
+            calls.append(name)
+            if len(calls) == 2:
+                raise PermissionError("held")
+            unlink(folder, name)
+
+        with patch.object(db, "_unlink_stored", side_effect=fail_second):
+            db.delete_chat(self.c.conn, chat, root)
+        self.assertEqual(db.pending_cleanup(self.c.conn), 1)
+        self.assertEqual([p.name for p in root.iterdir()], [calls[1]])
+        self.restart()
+        self.assertEqual(db.pending_cleanup(self.c.conn), 0)
+        self.assertEqual(list(root.iterdir()), [])
+
+    def test_acceptance_rolls_back_every_boundary(self):
+        chat = db.create_chat(self.c.conn, self.c.workspace_id, "test")
+        db.set_draft(self.c.conn, chat, "hello")
+        db.add_attachment(self.c.conn, self.c.attachments_root, workspace_id=self.c.workspace_id,
+                          chat_id=chat, filename="a.txt", data=b"a")
+        for name in ("_create_job", "_add_message", "_bind_attachments", "_append_event"):
+            with self.subTest(name=name), patch.object(self.c, "_precheck"), \
+                    patch.object(db, name, side_effect=RuntimeError("fault")), \
+                    self.assertRaisesRegex(RuntimeError, "fault"):
+                self.c.submit(chat, "hello", draft_text="hello")
+            self.assertEqual(self.c.jobs(chat), [])
+            self.assertEqual(db.get_draft(self.c.conn, chat), "hello")
+            self.assertEqual(len(db.list_attachments(self.c.conn, chat_id=chat)), 1)
+            self.assertEqual(self.c.conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0], 0)
+
+    def test_launch_failure_is_terminal(self):
+        chat = db.create_chat(self.c.conn, self.c.workspace_id, "test")
+        file = db.add_attachment(self.c.conn, self.c.attachments_root,
+                                 workspace_id=self.c.workspace_id, chat_id=chat,
+                                 filename="a.txt", data=b"a")
+        with patch.object(self.c, "_precheck"), patch("threading.Thread.start",
+                                                      side_effect=RuntimeError("launch")):
+            with self.assertRaises(LaunchError) as caught:
+                self.c.submit(chat, "hello")
+        receipt = caught.exception.receipt
+        self.assertEqual(receipt["attachment_ids"], [file["attachment_id"]])
+        self.assertEqual(receipt["job_id"], self.c.jobs(chat)[0]["job_id"])
+        self.assertEqual(db.list_attachments(self.c.conn, chat_id=chat), [])
+        self.assertEqual(self.c.jobs(chat)[0]["state"], "failed")
+        self.assertEqual(self.c.writers.active(), [])
+        with patch.object(self.c, "_precheck"), patch.object(self.c, "_run") as run:
+            retry = self.c.submit(chat, "retry", return_receipt=True)
+            self.assertEqual(retry["attachment_ids"], [])
+            self.assertEqual(self.c.writers.wait_idle(2), [])
+            run.assert_called_once()
+
 
 class TestApprovalBinding(Base):
     def test_apply_refuses_a_proposal_without_current_passing_validation(self):

@@ -206,12 +206,13 @@ export function renderMarkdown(target, source) {
     // Fenced code
     const fence = trimmed.match(/^(`{3,}|~{3,})\s*([\w+-]*)/);
     if (fence) {
-      const marker = fence[1][0].repeat(3);
+      const marker = fence[1];
       const body = [];
       i += 1;
       let closed = false;
       while (i < lines.length) {
-        if (lines[i].trim().startsWith(marker)) { closed = true; i += 1; break; }
+        const end = lines[i].match(/^ {0,3}(\x60{3,}|~{3,})[ \t]*$/);
+        if (end && end[1].startsWith(marker)) { closed = true; i += 1; break; }
         body.push(lines[i]);
         i += 1;
       }
