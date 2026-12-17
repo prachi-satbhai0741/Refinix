@@ -1,0 +1,34 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI fixture (synthetic) — Refinix</title>
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/overrides.css">
+<style>
+  .fixture-banner {
+    position: sticky; top: 0; z-index: 10;
+    background: #7a3b12; color: #fff;
+    padding: .5em 1em; font-size: .9em;
+  }
+  .fixture-case { border-top: 1px solid var(--prose-rule); padding: 1.2em 0; }
+  .fixture-case > h2.case-title {
+    font-size: .78em; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--prose-muted); margin: 0 0 .6em;
+  }
+  .fixture-body { padding: 0 1.5rem 4rem; }
+</style>
+
+<div class="fixture-banner">
+  <strong>SYNTHETIC UI FIXTURE.</strong>
+  Every value below is invented for layout testing. No inspection, measurement,
+  citation, job or device state here is real. Not reachable from the application.
+</div>
+
+<div class="fixture-body">
+  <h1>Renderer and state fixture</h1>
+  <p class="lbl">Uses the same renderer, stylesheet and components as the
+     application. Open directly at <code>/fixture.html</code>.</p>
+  <div id="cases"></div>
+</div>
+
+<script type="module" src="/fixture.js"></script>

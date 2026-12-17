@@ -1,17 +1,21 @@
-# AF-001 contract draft — 1.0
+# AF-001 contract draft — 1.1
 
-Status: **in progress; local contract checks passed, not frozen**. The Python
-records, protocol constants, synthetic examples, and runnable checks exist. Coordinator,
-worker, UI, and manifest consumers do not exist yet. Passing the contract check
-alone does not satisfy the AF-001 integration gate or the C05 integration gate.
+Status: shared records/constants, examples, exporter and coordinator/worker/UI
+consumers exist. [Current integration and evidence](../../docs/evaluation.md#beta-source-audit)
+are distinct from historical AF-001/C05 checkpoints. Protocol compatibility changes
+must preserve or explicitly version real consumers; contract tests alone do not
+qualify a deployed or published profile.
 
 This implements the shared boundary in
-[architecture §6](../../docs/architecture.md#6-job-and-workflow-contracts).
+[architecture §6](../../docs/archive/architecture.md#6-job-and-workflow-contracts).
 [v1.py](v1.py) owns payload shapes and constants; this document owns their
 transport and persistence semantics. All IDs are canonical lowercase UUIDv4
 strings. Timestamps use `YYYY-MM-DDTHH:MM:SSZ`; durations use milliseconds.
-Every top-level record requires `contract_version: "1.0"`. Unknown fields,
-unsupported versions, and coercion such as `"60"` to an integer are rejected.
+Current qualified-inference records use `contract_version: "1.1"`. The worker
+keeps a profile-free 1.0 health advertisement so an older coordinator can
+refuse or fall back cleanly; 1.0 job envelopes cannot claim 1.1 inference
+semantics. Unknown fields, unsupported versions, and coercion such as `"60"`
+to an integer are rejected.
 
 ## One source for consumers
 
@@ -68,7 +72,7 @@ from, carrying the verbatim source quote. `Proof.citations` is where the
 `citations.resolve` validator finds its evidence; citation IDs are unique within
 a proof. `require_grounded_citations(envelope, proof)` is the coordinator-side
 grounding guard for
-[documents step 8](../../docs/workflows.md#5-documents-workflow). Evidence binds
+[documents step 8](../../docs/archive/workflows.md#5-documents-workflow). Evidence binds
 to one dispatch: it rejects a proof whose workspace, job, attempt or target node
 differs from the envelope, so a superseded retry's proof cannot clear the
 attempt that replaced it. It also rejects a grounded output carrying no

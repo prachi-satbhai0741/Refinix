@@ -1,62 +1,164 @@
-# AegisForge documentation
+# Refinix documentation
 
-- Problem Statement ID : 26117
-- Problem Statement Title : Sovereign On-Premise Agentic AI Workbench using Open-Weight Multimodal LLMs for Confidential Industrial Work
-- Description :
-  • Background Refineries, PSUs, defence-linked manufacturing units and government offices generate a lot of routine but sensitive knowledge work. Approval notes, board presentations, engineering calculations, code for internal tools, review of scanned drawings and inspection reports. None of this can go through cloud AI assistants like Claude or Codex because the underlying data is confidential: Piping & Instrument Diagrams, financials, vendor negotiations, unreleased designs, internal correspondence, confidential business strategies etc. Company policy keeps this data on premises, so people either do the work manually resulting in productivity gain, or they quietly paste confidential material into public tools anyway. Open weight large reasoning models have reached a point where a genuinely useful assistant built on them is realistic. But nothing deployable exists today that industrial users can actually work with the way they use Claude or Codex.
-  • Description The idea is a self-hosted, air gapped AI workbench running entirely on the organization's own GPU server. Nothing leaves the premises. The backend should not be locked to one model. It needs to support multiple open weight models at once and automatically pick the right one for a given task based on what that task needs, a coding request handled differently from a document summary request. New open weight models should be addable later without redesigning the system, since this space is moving fast.
+This directory contains the product contract, focused authorities, evidence/reference material and
+historical records for Refinix.
 
-  The assistant also needs to actually act like an agent. Plan out multi step work, call local tools such as file read and write, code execution in a sandbox, spreadsheet work, internal document search, and iterate on a task instead of answering once and stopping. It needs to handle more than text too: scanned PDFs, handwritten notes, engineering drawings, photographs, read through on device OCR and vision models. Output should be real deliverables, approval notes, PPT/Word/Excel files, working code, calculations with steps shown, not just chat replies. And it needs to ground itself in the organization's own manuals, SOPs and past correspondence through a local knowledge base connector, again with nothing going external.
-
-  • Expected Solution A working local deployment, demonstrable on a single workstation or server with a mid range GPU (use a smaller open weight model if 120B class hardware isn't available at the venue), that shows model auto selection across at least two different task types. An agentic task carried through end to end, for example reading a scanned inspection report, pulling out key findings and drafting an approval note as a Word file. A coding task run and verified in a sandbox. A multimodal task involving image or scanned document understanding. The system should also show, through logs or a visible network monitor, that no external calls are made at any point. That's the actual proof of the sovereign claim, not just a statement of it.
-- Organization : Mangalore Refinery and Petrochemicals Limited (MRPL)
-- Department : Mangalore Refinery and Petrochemicals Limited (MRPL)
-- Category : Software
-- Theme : Smart Automation
-- Youtube Link : { empty }
-- Dataset Link : Open-source models and publicly available document samples (sample scanned PDFs, sample P&IDs from open datasets) to be used for demonstration; no proprietary data required.
-- Contact info : { empty }
-
-
-## Status
-
-The documentation defines a team-review draft. The repository does not yet
-contain a verified runtime, installer, or model bundle.
+The documentation structure is deliberately designed so an agent does **not** need to read a large
+stack of overlapping design documents before every implementation task.
 
 ## Start here
 
-1. [prd.md](prd.md) — short product contract, scope, priorities, and open decisions
-2. [architecture.md](architecture.md) — harness, nodes, state, jobs, and local data
-3. [workflows.md](workflows.md) — onboarding, Chat, Documents, Code, approvals, and Control Center
-4. [security.md](security.md) — trust, privacy, sandbox, supply chain, and sovereignty evidence
-5. [model-catalog.md](model-catalog.md) — model packs, manifests, provisioning, and selection
-6. [devicespecifications.md](devicespecifications.md) — current fleet evidence and open hardware checks
-7. [evaluation.md](evaluation.md) — task acceptance, measurements, acceptance, risks, and demo
-8. [sih-ppt-submission-brief.md](sih-ppt-submission-brief.md) — non-normative SIH portal/PPT research, six-slide copy, evidence, and judge preparation
+Normal agent/developer context order:
 
-The PRD owns product scope. Each focused document owns implementation detail
-inside that scope. Record conflicts instead of duplicating or silently changing
-requirements.
+1. [`../AGENTS.md`](../AGENTS.md) — repository-wide agent rules, permissions, Git boundaries, and Refinix invariants.
+2. [`CODEBASE_MAP.md`](CODEBASE_MAP.md) — on-demand technical map of modules, routes, SQLite tables, tests, and known traps.
+3. [`PROJECT.md`](PROJECT.md) — current product, architecture and workflow contract.
+4. [`../tasks.md`](../tasks.md) — active implementation phase and sequencing.
+5. Read **one focused authority only when relevant**: [`security.md`](security.md), [`model-catalog.md`](model-catalog.md), or [`releases.md`](releases.md).
+
+Plans and project scope evolve over time — treat roadmaps as snapshots, and ask the user for permission before applying small targeted doc updates when work shifts.
+
+Do not preload the entire documentation tree, archives or ledgers unless the current task genuinely
+needs them.
+
+## Authority map
+
+| Document | Role |
+|---|---|
+| [`../AGENTS.md`](../AGENTS.md) | Repository-wide agent rules, protected docs, Git boundaries, and Refinix invariants |
+| [`CODEBASE_MAP.md`](CODEBASE_MAP.md) | On-demand source map of modules, API routes, SQLite schema, CI/test commands, and traps |
+| [`PROJECT.md`](PROJECT.md) | **Current canonical product/architecture/workflow contract** |
+| [`security.md`](security.md) | Focused authority for security, privacy, trust, sandbox, supply chain and sovereignty evidence |
+| [`model-catalog.md`](model-catalog.md) | Focused authority for model manifests, provisioning, selection and qualification |
+| [`releases.md`](releases.md) | Focused authority for installers/packages, GitHub publication, application updates and recovery |
+| [`../tasks.md`](../tasks.md) | Active implementation phase and acceptance outcomes |
+| [`../CONTRIBUTING.md`](../CONTRIBUTING.md) | Human branch/review contribution flow |
+
+If a focused authority contradicts `PROJECT.md` at the product level, report the conflict rather
+than silently changing product behaviour. `AGENTS.md` defines the full conflict order.
+
+## Current execution status
+
+The active implementation phase is **Phase 5 — Refinix Beta 0.1 publication and device acceptance**.
+
+Source work for Phases 1, 2, local Phase 4, and Phase 5 is implemented and Segment 1 native
+qualification passed on hosted Windows, Ubuntu, and macOS runners; physical-device walkthroughs
+remain open on all three platforms (see [`../tasks.md`](../tasks.md) and [`evaluation.md`](evaluation.md)).
+
+Existing distributed mesh/worker source and contracts (`backend/worker/`, `deploy/k3s/`) are
+preserved for reuse as peer-compute and future features evolve. Phase identifiers remain unchanged
+so historical references still resolve.
+
+See [`../tasks.md`](../tasks.md) for active outcomes and [`PROJECT.md`](PROJECT.md#13-runtime-and-resource-policy) for the runtime contract.
+
+## Protected documentation
+
+Core contracts (`AGENTS.md`, `CONTRIBUTING.md`, `PROJECT.md`, `security.md`, `model-catalog.md`,
+and `releases.md`) require explicit user approval before editing, as defined in
+[`../AGENTS.md`](../AGENTS.md). Living reference and status docs (`README.md`, `CODEBASE_MAP.md`,
+`tasks.md`, `evaluation.md`, `devicespecifications.md`, `worker-operations.md`) may be updated
+when directly relevant to an approved task.
+
+If an agent believes a core requirement should change, briefly explain what changed, why, and which
+file(s) would be updated before editing.
+
+`agent-memory/` is frozen read-only history — do not append to it. Capture change context in
+commit bodies and PR descriptions ([`../.github/pull_request_template.md`](../.github/pull_request_template.md)).
+
+## Evidence and reference material
+
+These files are valuable, but they are **not current product authorities**.
+
+### [`evaluation.md`](evaluation.md)
+
+Source/runtime/evaluation evidence, acceptance observations, historical measurements and prototype
+records. Read it for a specific evidence question rather than as normal startup context.
+
+Implementation/source presence and historical test counts do not automatically establish current
+runtime or release acceptance.
+
+If an uploaded/cached historical copy contains merge-conflict markers or contradictory branches,
+do not pick one silently and promote it into current requirements. Recover the accepted state from
+the authoritative contract/current repository evidence or ask the user when necessary.
+
+### [`devicespecifications.md`](devicespecifications.md)
+
+Historical/current-reported device inventory and measurements. Device measurements are useful for
+qualification planning but are not permanent product roles and may become stale. Fresh release
+claims require current device/profile evidence.
+
+### [`worker-operations.md`](worker-operations.md)
+
+Operational runbook for the retained managed Linux/Kubernetes backend. It is not a second task board
+and is not a desktop-user setup guide.
+
+### `archive/`
+
+Historical reproduction procedures, handoffs and retired task material. Open only for a specific
+historical measurement/reproduction question.
+
+## Legacy compatibility/reference snapshots
+
+The following retired or superseded files are preserved under `docs/archive/` for historical
+reference and older links:
+
+- [`archive/prd.md`](archive/prd.md)
+- [`archive/architecture.md`](archive/architecture.md)
+- [`archive/workflows.md`](archive/workflows.md)
+- [`archive/TechStack.md`](archive/TechStack.md)
+- [`archive/beta-execution-handoff.md`](archive/beta-execution-handoff.md)
+- [`archive/beta-user-direction-2026-10-05.md`](archive/beta-user-direction-2026-10-05.md)
+
+They are **not part of the normal active authority chain anymore**.
+
+Their current production requirements have been consolidated into [`PROJECT.md`](PROJECT.md). Do not
+keep editing all four simply to mirror every product decision; that duplicated synchronization work
+is exactly what the consolidation removes.
+
+When one of these snapshots disagrees with `PROJECT.md`, current product truth comes from
+`PROJECT.md` unless the user explicitly approves a new change.
+
+## Presentation and research material
+
+Presentation/research documents such as the workflow diagram may explain the idea and the demo
+story. They are non-normative.
+
+Presentation copy may describe the broader product vision, but claims about current functionality
+must preserve the distinction between:
+
+- Working now;
+- Beta/experimental;
+- Planned.
+
+Presentation work cannot silently change product requirements.
+
+## Agent memory (frozen archive)
+
+`../agent-memory/userprompts.md` and `../agent-memory/agentchangelog.md` are **frozen read-only historical
+ledgers**. Do not append new entries to them and do not read them end-to-end during startup — search
+them only when recovering past context. Ongoing handoffs belong in structured commit bodies and PR
+descriptions ([`../.github/pull_request_template.md`](../.github/pull_request_template.md)).
 
 ## Documentation rules
 
-- Keep the PRD short; detailed contracts belong in their focused document.
-- Record a requirement once and link to it elsewhere.
-- Label features planned, prototyped, verified, deferred, or rejected.
-- Treat reported hardware, model names, licences, compatibility, and benchmarks
-  as unverified until evidence is recorded.
-- Do not leave discussion comments inside normative documents after a decision;
-  integrate the accepted requirement and rely on Git and the ledgers for history.
+- Record current product requirements once in `PROJECT.md` and link to them instead of copying them
+  into several active design documents.
+- Keep specialist implementation/security/model/release detail in its focused authority.
+- Keep evidence in evidence/reference material rather than rewriting it as product truth.
+- Label planned, source-present, tested, device-observed and release-accepted states honestly.
+- Do not create new planning/handoff documents for routine agent sessions.
 - Do not create empty placeholder documents.
+- Preserve historical records instead of rewriting them to make the past look current.
+- Core documentation changes require the user permission described in `AGENTS.md`.
 
 ## Repository-level documents
 
-- [../README.md](../README.md) — project entry point
-- [../tasks.md](../tasks.md) — shared execution chunks, named human checkpoints, stop/resume instructions and acceptance gates
-- [../AGENTS.md](../AGENTS.md) — shared coding-agent rules
-- [../CONTRIBUTING.md](../CONTRIBUTING.md) — branch, review, and release workflow
-- [../LICENSE](../LICENSE) — current repository licence
-- [../agent-memory/README.md](../agent-memory/README.md) — historical request and change index
+- [`../README.md`](../README.md) — public/project entry point.
+- [`../AGENTS.md`](../AGENTS.md) — repository-wide agent rules.
+- [`../tasks.md`](../tasks.md) — active five-phase implementation plan.
+- [`../CONTRIBUTING.md`](../CONTRIBUTING.md) — branch/review process.
+- [`../LICENSE`](../LICENSE) — repository licence.
+- `../agent-memory/` — historical searchable request/change records.
 
-Tool-specific files such as CLAUDE.md and CODEX.md remain local and ignored.
-Shared rules belong in AGENTS.md.
+Tool-specific local instruction files remain separate/local as configured by the repository; shared
+project rules belong in `AGENTS.md`.

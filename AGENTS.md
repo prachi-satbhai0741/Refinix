@@ -1,164 +1,45 @@
-# AegisForge Agent Instructions
+# Refinix — Agent Rules
 
-Repository-wide rules defining what every coding agent must and must not do in
-AegisForge.
+Repository-wide rules for every AI agent working on Refinix.
 
-## Authority and reporting
+## Precedence & Evidence
 
-Order when context conflicts:
+- **Authority order:** Current user request > `AGENTS.md` > [`docs/PROJECT.md`](docs/PROJECT.md) > [`docs/security.md`](docs/security.md), [`docs/model-catalog.md`](docs/model-catalog.md), [`docs/releases.md`](docs/releases.md) > [`tasks.md`](tasks.md) > [`CONTRIBUTING.md`](CONTRIBUTING.md) > current source/tests > `docs/archive/` & `agent-memory/`.
+- **Honest verification:** Keep states distinct (`planned -> source-present -> tested -> device-observed -> release-accepted`). Never claim a test or check passed unless you ran it under current permission and saw it pass.
+- **Model-agnostic:** The user assigns tasks across models dynamically. Never hardcode model roles, vendor plugins, or agent-specific workflows into repo docs.
 
-1. The current user request — defines the task and the permissions.
-2. This file.
-3. [`docs/prd.md`](docs/prd.md) — product scope *(review draft, not a v1 baseline)*.
-4. The focused document linked by the PRD for architecture, workflow, security,
-   models, hardware, or evaluation detail.
-5. [`CONTRIBUTING.md`](CONTRIBUTING.md) — branch and merge flow.
-6. Current source, tests, and observed command output.
-7. [`agent-memory/`](agent-memory/README.md) — historical index only.
+## Protected Documentation
 
-Report unresolved conflicts; never invent product behavior. Agents advise: raise
-an ordinary concern once, then drop it and proceed. Security, privacy,
-destructive-operation, and data-loss risks stay blockers until resolved.
+Get explicit user approval (with a brief preview of the change) before editing core contracts:
 
-**Never claim a check passed, or work is complete, unless you ran it and saw it
-pass.** Another agent's summary is not evidence. Requester verification is the
-final completion gate.
+- `AGENTS.md`, `CONTRIBUTING.md`, `docs/PROJECT.md`, `docs/security.md`, `docs/model-catalog.md`, `docs/releases.md`
+
+Living reference and status docs (`README.md`, `tasks.md`, `docs/README.md`, `docs/CODEBASE_MAP.md`, `docs/evaluation.md`, `docs/devicespecifications.md`, `docs/worker-operations.md`) may be updated when directly relevant to an approved task.
+
+- **Evolving plans & small doc updates:** Project plans and scope evolve over time. Treat roadmaps as snapshots, not permanent locks — when work outgrows a core contract, propose a small, targeted update so docs stay synced with reality.
+
+`docs/archive/` and `agent-memory/` are frozen read-only history — do not edit or append to them unless explicitly requested. Capture user intent, plan/trade-offs, executed changes, and verified vs. unverified evidence in structured commit bodies (`Intent`, `Why`, `Verified / Unverified`) and PR descriptions ([`.github/pull_request_template.md`](.github/pull_request_template.md)).
 
 ## Git
 
-Agents may run only these read-only commands:
+- **Allowed freely (read-only & remote inspection):** `git status`, `git diff`, `git log`, `git show`, `git fetch`, `git check-ignore`, `git branch --list`, `git branch --show-current`, `git rev-parse`, `git ls-files`, and read-only `gh` queries (`pr list/view/checks`, `issue list/view`).
+- **Ask before shared or destructive actions:** Require explicit approval before `git push`, `git pull`, `merge`, `rebase`, `reset`, `restore`, `clean`, `stash`, branch create/switch/delete, `tag`, or GitHub writes (creating/merging/editing PRs, releases, or settings).
+- **Local commits on the current branch:** Stage exact file paths (never `git add -A` or `git add .`) and commit only after the changes are approved — never commit unapproved edits.
+- **Stay on the current working branch:** Never create new branches or agent branches (e.g., `codex/*`, `claude/*`) unless explicitly requested.
+- **No AI watermarks:** Never add `Co-Authored-By` trailers or AI attribution footers (Claude, Codex, Gemini, etc.) to commits or PRs.
+- **Branch & tree hygiene:** Flow is `member branch -> dev -> main` (never push directly to `dev` or `main`). Preserve unrelated dirty-tree changes.
 
-```text
-git status    git diff    git log    git show    git check-ignore
-git branch --list    git branch --show-current    git rev-parse    git ls-files
-```
+## Permission-Gated Actions
 
-**Never run Git or GitHub writes** without explicit authorization in the current
-message: `add` (including `git add -A` and `git add .`), `commit`, `push`,
-`pull`, `fetch`, `merge`, `rebase`, `reset`, `restore`, `stash`, `clean`,
-`checkout`, `switch`, `tag`, `git mv`, `git rm`, branch or ref mutation, or any
-GitHub write — opening, editing, closing, or merging pull requests, or changing
-settings, collaborators, rulesets, or Actions. - unless user explicitly asks for git run
+- **Allowed freely:** Local offline unit/regression tests and linters to verify work.
+- **Require explicit user approval:** Installers, migrations, deployments, model downloads, live model calls, remote-device checks, or host/network changes.
 
-"Finish", "complete", and "execute" are not authorization; neither is an earlier
-message in the session.
+## Non-Negotiable Refinix Invariants
 
-Never push directly to `dev` or `main`; follow member branch → `dev` → `main`.
-Preserve unrelated and user-owned changes in a dirty tree — never reconstruct a
-file from `HEAD` or discard a modification you did not make.
-
-Hand off under these headings, giving the repository directory, `git status -sb`,
-**exact `git add` paths** — never `-A` — and a commit message matching the final
-diff. If the branch is uncertain, include `git branch --show-current` rather than
-guessing.
-
-```text
-GIT / GITHUB — RUN THESE YOURSELF
-VERIFY — RUN THESE YOURSELF
-```
-
-## Before repository work
-
-1. Run `git status --short --branch`. Preserve unrelated changes.
-2. Read only the relevant PRD and contributing sections.
-3. Search the ledgers with 2–5 task terms, likely paths, or a specific ID. Never
-   search the bare `UP-`/`AC-` prefix; it matches every entry.
-
-   ```bash
-   rg -n -i -C 6 'term-a|term-b|likely/path' agent-memory/userprompts.md agent-memory/agentchangelog.md
-   ```
-
-4. Read the matching entry and a little context — not whole files.
-5. Inspect the real callers, routes, tests, or documents the task touches.
-
-## Agent memory
-
-[`agent-memory/README.md`](agent-memory/README.md) covers retrieval, the two
-ledgers, and archiving. Writing rules:
-
-- Log repository-affecting requests in `agent-memory/userprompts.md` as
-  `UP-YYYYMMDD-NNN`, appended before or alongside the first change. Skip
-  greetings, status questions, and unrelated conversation.
-- After changes are made and verified, append `AC-YYYYMMDD-NNN` to
-  `agent-memory/agentchangelog.md` linking exactly one primary `prompt_id`. No
-  repository file changed means no changelog entry.
-- Date entries the day they are actually written. Every entry needs a stable ID,
-  ISO date, lowercase `tags`, search `aliases`, repo-relative `paths`, a
-  one-sentence `summary`, and short bullets. Prompts stay under ~25 lines,
-  changelog entries under ~20.
-- Record only what changed and what verification was observed — no diffs, long
-  logs, hidden reasoning, future plans, or feature tours.
-- On material scope change open a new ID and link `supersedes` or `follow_up_to`.
-  Never silently rewrite a past entry, renumber IDs, or break cross-links.
-- Never store secrets, credentials, private documents, real confidential data,
-  or chain-of-thought. Keep entries in the same change as the work they describe.
-
-## Implementation
-
-- Make the smallest safe diff. Prefer deletion, reuse, and existing dependencies;
-  avoid unrelated refactors and speculative abstractions.
-- Build prototypes by adapting suitable local/offline open-source libraries and
-  codebases before writing commodity functionality from scratch. Reuse only
-  when the licence permits it; record the source, pinned version or commit,
-  licence, and material local changes, and reject unlicensed, incompatible,
-  cloud-dependent, or silently networked code.
-- Fix root causes in the shared path after checking all callers. Never change
-  behavior silently.
-- Do not run tests, installers, migrations, deployments, model downloads, or
-  live-environment commands without permission — give the exact command instead.
-- Add the smallest runnable check for non-trivial logic and run proportionate
-  validation before reporting.
-
-## Human checkpoints
-
-- Agents should follow the authorised chunk and named human checkpoints in
-  [tasks.md](tasks.md#numbered-execution-tasks). Anyone may implement
-  any module; a named setup operator is not an exclusive code owner.
-- Build, review and fix within the authorised scope without repeated permission
-  requests for ordinary coding. Stop at a required human action or missing
-  permission; do not skip to another chunk or perform that action by assumption.
-- Before stopping, prepare a reviewable handoff naming the people, devices,
-  shells, directories, exact commands or UI steps, expected results and evidence
-  to return. Downloads need approved sources, versions, licences, integrity and
-  storage requirements; host changes need applicable rollback instructions.
-- If required values or artifacts do not exist yet, request the concrete
-  decision or prerequisite first. Do not provide speculative setup commands.
-- Resume only after the human reports back and the relevant result is verified
-  with permitted checks. A review pass or an install report alone does not prove
-  the runtime acceptance gate or authorise a later chunk.
-- Keep checks proportional to the changed behavior and required gates. After
-  each build and review cycle, explain **Built**, **Verified**, and **Next / Human
-  action** in plain language with an example, limitations and actual names.
-
-## AegisForge invariants
-
-From [`docs/prd.md`](docs/prd.md) and
-[`docs/security.md`](docs/security.md); do not weaken without an approved
-decision.
-
-- Runtime operation must not require Internet access: no cloud inference,
-  telemetry, analytics, or silent network calls in the offline runtime. Local
-  runtimes bind to loopback; workers expose the minimum authenticated LAN
-  surface.
-- Workers write only inside assigned temporary workspaces, rejecting path
-  traversal and symlink escape. Sandboxed execution has networking disabled by
-  default with bounded CPU, memory, runtime, process, and filesystem access.
-- Never commit model weights, installers or release binaries, signing keys or
-  tokens, private documents, real confidential scans, local chat databases, or
-  environment files with secrets
-  ([repository content](docs/security.md#11-repository-content)).
-- Record model source, licence, file hash, runtime, and version. Treat model
-  names, licences, compatibility, and benchmarks as unverified until evidence is
-  recorded in the [model catalogue](docs/model-catalog.md) and
-  [evaluation evidence](docs/evaluation.md#1-evidence-labels).
-- Do not claim a benchmark that is not reproducible from repository
-  instructions. Label features planned, prototyped, verified, deferred, or
-  rejected.
-
-## Completion report
-
-Lead with the outcome, then what changed or why nothing did. State changed paths,
-the verification actually run, and any remaining blocker or unverified external
-gate. Distinguish implementation from verification. Do not claim deployment,
-model quality, security, zero-egress, or hardware compatibility from static code
-alone.
+- **Offline-first:** Normal work requires no public Internet or cloud inference. No silent telemetry, analytics, crash uploads, update checks, or background downloads.
+- **Network & workspace boundaries:** Local model runtimes bind to loopback; LAN peers use only the minimum authenticated encrypted surface. Each coordinator owns its canonical chats, approvals, jobs, artifacts, and final writes — pairing never merges workspaces.
+- **Sandboxed execution:** Workers run in bounded temporary workspaces with no arbitrary host access. Untrusted/generated code runs networkless with bounded CPU, memory, process, time, filesystem, and output limits.
+- **Approval & authority:** Models and tools cannot expand their own authority; consequential actions follow explicit approval policy.
+- **Whole-job distribution:** Preserve existing worker/mesh code and trust boundaries. Distribution moves complete jobs or bounded validated steps — no VRAM pooling, no weight sharding across laptops, no merged context windows. K3s/Redis are optional managed infrastructure, not desktop peer prerequisites.
+- **Runtimes & provenance:** Support both existing local Ollama models and managed `llama.cpp` without duplicate weights. Use real format/capability/resource checks (team measurements are evidence, not a blanket refusal gate). Verify source, license, version, and offline behavior before adding dependencies.
+- **Release & secrets hygiene:** A commit on `main` is not a user update (packages must pass release gates). Never commit model weights, installers, signing keys, credentials, private docs, chat DBs, or secret `.env` files.

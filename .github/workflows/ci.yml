@@ -1,0 +1,84 @@
+name: Main CI
+
+on:
+  pull_request:
+    branches:
+      - main
+      # Only so Dependabot's version updates, which target dev, are checked;
+      # the job below skips every other pull request into dev.
+      - dev
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: ci
+    # Pushes to main and every pull request into main, as before. Into dev,
+    # only Dependabot's pull requests: member -> dev stays a convention with
+    # no automated checks. Dependabot-triggered runs get a read-only token and
+    # no repository secrets, and this workflow uses none.
+    if: >-
+      github.event_name == 'push' ||
+      github.base_ref == 'main' ||
+      github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      # Before anything is installed: a declaration bumped without its
+      # hash-pinned locks fails here (standard library only).
+      - name: Check declared pins against the shipped locks
+        run: python -m unittest desktop.test_dependency_pins -v
+
+      - name: Install pinned Python dependencies
+        run: python -m pip install --disable-pip-version-check --require-hashes -r backend/worker-image/requirements.lock
+
+      # Without this the coordinator's PDF rendering checks skip instead of
+      # running, and the portable reading path would go unverified on the one
+      # Linux runner that can prove it works there.
+      - name: Install the pinned PDF renderer
+        run: python -m pip install --disable-pip-version-check --require-hashes -r backend/requirements-render.lock
+
+      # psutil for owned-engine identity and hardware facts, and the update
+      # verification client. Without it the managed-engine cleanup checks
+      # cannot run.
+      - name: Install the pinned coordinator runtime libraries
+        run: python -m pip install --disable-pip-version-check --require-hashes -r backend/requirements-runtime.lock
+
+      - name: Install the pinned release tooling
+        run: python -m pip install --disable-pip-version-check --require-hashes -r scripts/requirements-release.lock
+
+      - name: Run desktop regression inventory
+        run: python -m scripts.desktop_checks offline
+
+      - name: Run Python checks
+        run: |
+          python -m unittest discover -s backend/contracts -t . -p 'test_*.py' -v
+          python -m unittest discover -s backend/coordinator -p 'test_*.py' -v
+          python -m unittest discover -s backend/worker -p 'test_*.py' -v
+          python -m unittest discover -s deploy/k3s -p 'test_*.py' -v
+          python -m unittest discover -s fixtures/c07 -p 'test_*.py' -v
+          python -m unittest discover -s scripts -p 'test_*.py' -v
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Run frontend checks
+        run: node --test frontend/app/test-*.cjs

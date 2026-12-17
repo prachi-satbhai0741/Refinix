@@ -1,340 +1,621 @@
-# AegisForge Execution Roadmap
+# Refinix implementation plan
 
-Status: active execution board; tasks advance only with recorded evidence.
+## Status
 
-The alpha implementation deliberately attempts every P0 outcome plus the signature
-workflow and concurrency outcomes currently labelled P1 in the PRD. This is an
-aggressive execution target, not a silent change to PRD priority labels.
+This is the active implementation plan for the current production direction.
 
-This file turns the [PRD](docs/prd.md) into an execution order. Product and
-security requirements remain owned by the focused documents in
-[docs/README.md](docs/README.md); this file owns execution chunks, named human
-checkpoints, and integration gates.
+The previous P01-P26 decomposition is retired as an **active execution system**. Its useful
+requirements and acceptance intent are preserved here and in `docs/PROJECT.md`; historical P-task
+records remain available in repository history/evidence when a specific past decision must be
+recovered.
 
-## Mission
+The plan now uses five large implementation phases. A phase is a **coherent outcome**, not a queue
+of microscopic tasks. An authorised agent should execute as much of the current phase as can be
+completed safely within the user's scope, pausing only at genuine human checkpoints.
 
-Win the internal selection with one real sovereign agent application that:
+Keep the phase identifiers for historical references. For the standalone Beta, execute **Phase 1 ->
+Phase 2 -> local Phase 4 acceptance -> Phase 5**. **Phase 3 and peer-specific Phase 4 work are deferred
+until after Beta 0.1.** The Beta includes qualified in-app updates on Windows, macOS and Linux.
 
-- runs useful work on one device;
-- automatically routes complete task steps to trusted local workers;
-- runs Documents and Code work concurrently where hardware permits;
-- returns a cited Word artifact and a sandbox-validated code patch;
-- keeps canonical state, approval, and final writes on the coordinator; and
-- proves public egress was blocked or independently observed during the demo.
+**Current active phase: Phase 5 — Refinix Beta 0.1 publication, then device acceptance.** The source
+work of Phases 1, 2, local Phase 4 and Phase 5 is implemented and offline-tested. The review A1 repair
+batch (10 October 2026) is repaired, locally checked and native-qualified at
+`d109b49f6c9bdc4b72bda9f347c6481442f96984` on Windows Server 2025, Ubuntu 24.04 and macOS 15/14.
+Segment 1's repair/source/native work is complete. The user has generated the production Beta keys
+and confirmed an encrypted iCloud backup; the public root is verified at
+`desktop/updates/beta-root.json`, with production-root package qualification still pending.
+`docs/releases.md` records the user's approved encrypted iCloud/Apple Passwords exception to the
+offline custody default. [evaluation.md](docs/evaluation.md#beta-01-segment-1) records
+the observed results and remaining gates. Device acceptance is open on every platform, so none of
+those phases is complete.
 
-Distribution means task-level orchestration, not model sharding or combined
-VRAM. No mocked inference, routing, sandbox, artifact, or network evidence may
-be presented as real.
+**5 October 2026 direction (archived):** [historical user direction](docs/archive/beta-user-direction-2026-10-05.md) — broad upstream model choice, existing Ollama reuse, managed llama.cpp,
+lightweight recommendations, and automatic local task-to-model routing without team certification
+of every model/device/version.
 
-## Product acceptance
+**10 October 2026 direction (user):** the public name is **Refinix Beta 0.1** (`0.1.0-beta.N`, a normal
+GitHub release, public build 8); macOS and Windows are published **unsigned** with each OS's warning;
+the website offers the macOS DMG, the Windows setup and the Ubuntu `.deb`; the release happens
+**before** the user's device walkthrough, and device acceptance stays a separate record.
 
-The candidate is not judged by file count, agent count, or Kubernetes objects:
+### Launch sequence (current)
 
-- **Usable:** a new operator can open the local UI, submit a real job, follow
-  progress, cancel it, and retrieve the result without a developer editing
-  state by hand.
-- **Viable:** one MRPL-relevant scanned-report workflow produces a grounded,
-  cited, openable approval note; the infrastructure is in service of this
-  outcome rather than the whole demonstration.
-- **Presentable:** the team can show Docker image provenance, Ready Pods,
-  Services, Redis queue state, deterministic routing, approval, failure
-  recovery, and scoped offline evidence in one coherent story.
+1. Repairs and native qualification of one recorded commit on hosted runners (`qualify.yml`); any
+   later code change repeats the affected checks. Segment 1 passed run
+   [38055591709](https://github.com/prachi-satbhai0741/Refinix/actions/runs/38055591709) at the commit
+   recorded above; the closing results-only update does not change application/workflow code.
+2. Production Beta keys and root (the user; custody in `docs/releases.md`) →
+   `desktop/updates/beta-root.json` committed.
+3. Member → dev → main, the user merging; `main`'s file tree equals the qualified tree.
+4. `release.yml` on that commit: all three lanes, each package qualified on its exact bytes, the
+   Mac bytes again on the oldest arm64 macOS runner; `release_assemble.py`; the CP-B manifest.
+5. CP-B (the user): publish the release, stage the feed offline, merge the website PR, advance the
+   feed (exact live check), `verify-public.yml` and anonymous downloads of the DMG, setup and `.deb`.
+6. Launch complete / device testing pending → the user's device walkthrough → one repair batch as new
+   immutable versions → device acceptance recorded per platform.
 
-Until C09 verifies both signature workflows, a second worker, multilingual
-support, voice, scaling, and visual polish remain deferred. If the
-complete frozen path does not pass three consecutive rehearsals, it is not the
-candidate regardless of how many individual components work.
+### Completed in source (offline-tested; native runner results in evaluation.md; not device-accepted)
 
-## Operating contract
+- Public Beta update channel: signed TUF feed with preview and Beta pointers, one version ordering
+  key, forward-only publisher, exact live-feed check, daily refresh, root rotation, offline bundles.
+- In-app updates on all three platforms: macOS app swap; Windows per-user setup inside a
+  kill-on-close job with registry restore and file-list completeness; Ubuntu `.deb` through a
+  password-protected root step with one current attempt per installation and direction-aware
+  recovery; packaged N → N+1 update, rollback and interrupted-update journeys on hosted runners.
+- Release tooling: Beta package workflow for all three lanes with bound native qualification, release
+  assembly for the unsigned Beta, website feed workflows (templates for the website repository),
+  public verification workflow; Developer ID/notarisation and Authenticode paths kept for later.
+- Ubuntu Code sandbox (provisional until device qualification) wired into validation and Apply, with
+  prompt Cancel, recoverable cleanup and live-input re-checks before a sandbox-validated Apply.
+- Linux native messages, context indicator details, dead-code removal, launcher drift fix.
+- Website download cards rendered from the release record, with minimum OS, OS warning and
+  device-testing state; scan reading labelled Beta.
 
-Claude builds; Codex reviews the current combined source and observed results.
-Anyone may implement any AF task. No agent needs a person's identity to edit
-code, and no person has exclusive ownership of a module. Names below identify
-human actions on particular devices or acceptance checks, not coding ownership.
+### Open acceptance items
 
-- Execute one authorised chunk at a time. Within it, build, review and fix
-  confirmed findings without repeatedly asking permission for ordinary coding.
-- Stop execution at the first required human action: a missing decision or
-  permission, download, installation, host command, pairing, physical operation,
-  artifact inspection, or Git publication. Do not bypass it by advancing another
-  chunk. A newly discovered human dependency splits the chunk at that point.
-- Prepare the exact action and obtain Codex's review before the human performs
-  it. The human reports back through their agent or Aditya; verify the result
-  before resuming. A message saying "done" alone does not prove a runtime gate.
-- Continue only within the authorised scope after the checkpoint is cleared.
-  This board is not permission to execute the entire plan. Documentation
-  approval does not start runtime implementation or authorise terminal setup.
-- Humans can reassign a checkpoint to someone with the required access. Update
-  the actual names/device in the handoff; never silently operate another device.
-- Keep the shared contract, coordinator authority and task acceptance gates. No
-  alternate job schema, authentication scheme, Redis namespace or manifest set.
-- Tests and machine operations retain the permissions in [AGENTS.md](AGENTS.md).
-  Reuse applicable permissions already granted; do not transfer permission from
-  one person's machine/session to another's. Missing permission is a checkpoint.
-- Humans publish through [member branch -> dev -> main](CONTRIBUTING.md#the-one-rule).
-  Integrate reviewed work when its acceptance and human checkpoints are clear.
-  Agents do not publish without authorisation.
+- Every device walkthrough (Windows 11, macOS, Ubuntu desktop) on published packages: SmartScreen /
+  Smart App Control, Gatekeeper's Open Anyway, the real polkit prompt, real workflows and updates.
+- Ubuntu sandbox qualification on a real desktop session (still provisional after the runner checks).
+- Production Beta keys, the website owner's settings and secrets, and the live feed.
+- Developer ID and Windows code signing (optional later; not a Beta prerequisite).
 
-Task states remain `planned`, `in-progress`, `review`, `verified`, or `blocked`.
-A human dependency records `blocked` plus the exact required action, not a code
-failure. Only observed acceptance and requester verification justify `verified`.
-The chunk map does not change the AF task states recorded below.
+Phase 1 is only the first part of the total Refinix Beta path. Completing Phase 1 does **not** mean
+Refinix is Beta-complete, release-ready or production-qualified. It establishes the portable
+foundation needed by the local-product, standalone safety/proof and release phases. Trusted-mesh
+work remains a later product section, not a first-Beta prerequisite.
 
-## Human checkpoint handoff
+The product contract is [`docs/PROJECT.md`](docs/PROJECT.md). Security, models and release/update
+detail remain in their focused authorities.
 
-Every stop must contain all of the following in the conversation, ready for
-Aditya to relay to the team. Do not create personal task documents.
+## 1. Operating contract
 
-1. **Who and where:** each person's name, device, OS, shell and working
-   directory. If everyone is needed, spell out Aditya, Yug, Sahil, Vedant,
-   Prachi and Tanvi. Explain each person's action.
-2. **Action and reason:** the exact decision, UI steps or copy-paste commands,
-   what they change, and why the current chunk cannot proceed without them.
-3. **Setup details:** for downloads/installations, approved source link,
-   version/revision, licence, expected integrity value and verification command,
-   download/disk requirements and destination. For deployment, pin the actual
-   image digest. Give required privileges and rollback/cleanup where applicable.
-4. **Return evidence:** exact output, installed path/version/hash or artifact
-   observation needed, plus what success and failure look like. Exclude secrets,
-   personal documents, credentials and unnecessary machine identifiers.
-5. **Resume condition:** the focused check agents will perform with permission,
-   remaining human acceptance and the next eligible chunk. Do not unlock later
-   work from an unverified setup claim.
+- Preserve the existing UI, harness, useful adapters, user data and security boundaries.
+- Reuse working source before replacing it. A technology change requires a demonstrated product or
+  portability need, not preference.
+- Continue prototype work from the existing repository and preserve merged capabilities. Trace each
+  relevant UI/API, coordinator, runtime/tool, storage and validator path before adding code; repair
+  or adapt the existing path instead of rebuilding it or overlooking available behaviour.
+- Reuse upstream infrastructure and published evidence within the Beta scope. Local
+  model admission uses actual compatibility and capacity; team measurements are evidence, not a
+  general allowlist. Keep graphical setup, a managed engine path and existing Ollama reuse.
+- Keep the current orchestration harness unless a demonstrated need justifies changing it.
+- Windows, macOS and Linux are all required desktop OS families for the Beta direction. Publish
+  evidence-backed minimum OS versions/ranges, architectures and backends; record exact tested builds
+  separately. Linux initially targets Ubuntu. The project does not promise every computer.
+- Prepare reviewed hardware/capability presets from existing research and representative evidence;
+  setup matches those records with lightweight current-capacity checks. Reuse established offline
+  tools and the existing code. Do not build a custom startup optimizer or require ownership of every
+  target laptop before research or implementation. Model benchmarks do not replace package acceptance.
+- The existing macOS application is the strongest current desktop baseline, not a permanent product
+  restriction.
+- The existing Linux/K3s/Redis worker/sandbox path is retained infrastructure, not a mandatory
+  requirement for ordinary desktop peer participation.
+- Plan/implementation/test/device/release states remain separate. Source existence is not acceptance.
+- Do not split a coherent implementation merely because it spans multiple modules.
+- Organise work by the major sections/outcomes in `docs/PROJECT.md` and these phases. Complete
+  the authorised section end-to-end, including integration and local offline verification.
+- Do not create a new task or handoff document for each agent session.
+- Core contract documentation is protected by `AGENTS.md`; agents must obtain user approval before
+  changing it.
+- Local offline unit/regression tests are allowed freely; installers, model downloads, migrations,
+  deployments, and live device/runtime checks require user approval as defined in `AGENTS.md`.
+- Historical dates and device mappings are evidence, not delivery deadlines or permanent roles.
 
-Unknown versions, unavailable artifacts or an unmade policy choice are reasons
-for a decision checkpoint, not placeholder commands for someone to execute.
-Prepare future commands against the actual implementation and current device
-inventory. Do not distribute speculative installs now. The first read-only
-[inventory commands](docs/devicespecifications.md#checkpoint-c01-read-only-inventory)
-are ready for C01; missing tooling must be reported rather than installed there.
+## 2. How agents execute a phase
 
-## Numbered execution tasks
+For the active phase:
 
-The **thirteen numbered tasks** below define execution order. Building an image
-and reporting its digest must precede reviewing and applying the pinned cluster
-deployment. More human dependencies create additional stops; an already
-satisfied setup action needs evidence, not a repeated installation.
+1. Read `AGENTS.md`, `docs/PROJECT.md`, and this phase.
+2. Inspect the existing implementation, affected callers and relevant tests; identify reusable
+   behaviour and concrete gaps before implementing anything.
+3. Read `security.md`, `model-catalog.md` or `releases.md` only when the work enters that domain.
+4. Recover historical evidence only when needed; do not preload the archive/ledgers.
+5. Identify any facts/permissions that only the user can provide.
+6. Ask those questions together before execution when possible.
+7. For a user-owned decision, give **Recommendation / Reason / Trade-off / Intended path**.
+8. Implement the largest coherent safe scope that does not depend on an unresolved checkpoint.
+9. Finish all possible work before asking the user for manual verification on another device.
+10. Report implementation, actual verification, limitations and the next coherent action separately.
 
-Execute C01 → C02 → C03 → C04 → C05 → C06 → C07 → C08 → C09 → C10 → C11 →
-C12 → C13. The **After** column means the previous task's reviewed work, human
-checkpoint and return-evidence checks are all clear. At **Wait**, pause until
-the named people return the required evidence. Do not skip ahead while waiting.
-Progress depends on these conditions, with no duration limit or delivery date.
+A phase may involve several code changes and several manual checkpoints. These are **checklist items**,
+not separate project-management tasks unless the user explicitly chooses to split ownership.
+Routine code organisation and obvious fixes remain agent-owned; avoid unnecessary handoffs.
 
-**Current scope: C01 — Contracts and prerequisites, in review and fix.** The
-three requested AF-001 contract repairs are implemented and the reviewed
-evidence-binding finding is fixed; the checks run offline and no runtime chunk
-is activated. AF-001 remains a draft; its pairing decision and consumer
-integration are outstanding. **C01's human checkpoint is open:** Aditya's
-acceptance of the reviewed contract diff, and the read-only device inventory
-from Aditya, Yug, Sahil, Vedant, Prachi and Tanvi. **C02 stays locked** until
-both return. Update this current-scope note when the requester authorises a new
-chunk; the note itself never grants permission.
+## 3. Human checkpoint model
 
-Names use the currently documented devices: Aditya's Mac is the coordinator,
-Prachi's Ubuntu device is the candidate single-node K3s host, and Yug's Windows
-machine is the current Claude development environment. These placements need
-fresh C01 evidence. Sahil's and Vedant's GPU machines and Tanvi's machine are
-not automatic extra workers; adding one requires a measured need and a new
-named setup checkpoint. Everyone can still build any module.
+### Before execution
 
-| Task number and name | After | Claude builds; Codex reviews | Wait: named human action | Verify before continuing |
-|---|---|---|---|---|
-| C01 — Contracts and prerequisites | — | **AF-001** — Repair output-validator requirements, typed cancellation/interruption reasons, and citation/page payloads; update examples and focused checks. Keep the contract draft until consumers integrate. | **Aditya:** accept reviewed contract changes. **Aditya, Yug, Sahil, Vedant, Prachi, Tanvi:** report the read-only inventory for their own device. | Reviewed contract diff and authorised check results; each device's current inventory or explicit unavailability. Use it to prepare setup choices. No runtime installation here. |
-| C02 — Environment setup | C01 cleared | **AF-001–AF-004 preparation** — Prepare exact setup instructions and evidence-backed runtime/model/pairing choices (OD-03/05/06), plus K3s/Redis/base-image pins (OD-08); built-image digests follow C04. | **Aditya and Yug:** confirm the proposed choices with Codex's review. **Aditya:** Mac dependencies/main model. **Yug:** development dependencies on Windows if missing. **Prachi:** approved Ubuntu worker/build dependencies and model files. | Humans supply versions, paths, hashes and setup output. Agents verify compatibility with permitted checks. Only approved required components are installed; no cluster deployment or six-device model rollout. |
-| C03 — Local application | C02 cleared | **AF-004, local AF-003 adapter** — Implement coordinator SQLite, local inference, basic Chat/Control Center, streaming and restart reconciliation using the installed runtime. | **Aditya:** start the reviewed local commands, send a request and restart the app. **Tanvi:** inspect UI/history with Aditya; no second installation required. | Real local response and retained job/attempt history after restart; missing measurements display unavailable. Return observations and permitted runtime-check output. |
-| C04 — Worker image build | C03 cleared | **AF-003, AF-002 preparation** — Implement the worker/API and Docker build assets against the reviewed contract and pairing policy; prepare exact build and digest-inspection commands. | **Prachi:** run the reviewed image build on Ubuntu and report build output, immutable image digest, architecture and provenance. | Agents inspect the actual build result and prepare a deployment pinned to that digest. Build failure stays in C04; a Dockerfile alone is not image evidence. |
-| C05 — Cluster deployment and integration | C04 cleared | **AF-001–AF-004 integration** — Review the pinned K3s/Redis/worker manifests, limits and Service exposure using C04's image evidence. | **Prachi:** provision/apply the reviewed cluster commands. **Aditya:** perform the coordinator acceptance steps supplied for this setup. | Ready Pods, internal-only Redis, one real worker-model response, persisted coordinator metadata and shared-version consumers. Pass the C05 integration gate before C06. |
-| C06 — Distributed execution | C05 cleared | **AF-005–AF-007** — Implement Redis dispatch/leases/receipt, routing, SSE replay, cancellation, recovery, preflight and truthful fallback. | **Aditya and Prachi:** connect and explicitly pair Mac/worker, apply reviewed LAN settings, and perform the documented disconnect/cancel exercise. | Actual Mac -> Service -> Redis -> executor -> Mac completion, correct route reason, and usable canonical history after cluster loss. Pass the C06 distributed-execution gate. |
-| C07 — Workflow inputs and setup | C06 cleared | **AF-008–AF-011 preparation** — Prepare permitted scan/SOP and synthetic-code fixtures, their checks, and only the additional model/dependency setup the two workflows require. | **Yug:** supply/approve public scan/SOP provenance. **Sahil:** approve the synthetic repository and allowed validation commands. **Aditya:** select coordinator inputs. **Prachi:** install any approved missing worker workflow packages/models. | Source hashes, expected extraction/citation examples, selected repository/base and commands, plus verified installed artifacts. If another device is needed, stop and name its operator before any download. |
-| C08 — Documents workflow | C07 cleared | **AF-008–AF-009** — Implement real rendering/OCR, uncertainty, page mapping, local retrieval, cited drafting, DOCX creation and artifact checks. | **Aditya and Tanvi:** open the Word output. **Yug:** compare extracted facts and citations with the approved scan/SOP. | Openable Word output with checksum, resolvable citations and honest missing values. Fix discrepancies before proceeding to Code. |
-| C09 — Code workflow | C08 cleared | **AF-010–AF-011** — Implement bounded repository context, patch generation and restricted validation Jobs. Reuse approved images where suitable; a new image needing a build creates another checkpoint before deployment. | **Prachi:** apply reviewed sandbox configuration and run the approved host steps. **Sahil and Aditya:** inspect the patch and validation results on the approved fixture. | Applicable patch, observed approved-command result, enforced limits/network isolation and cleanup; canonical repository unchanged. Pass the C09 signature-workflow gate. |
-| C10 — Concurrent workflows and approvals | C09 cleared | **AF-012–AF-014** — Implement concurrent workflows, exact-action approvals, durable final-write recovery and evidence-backed Proof Cards. | **Aditya:** choose the output destination and exercise approve/deny/expiry. **Tanvi:** inspect both workflows and the displayed proof against the observed results. | Concurrent progress with separate attempts/artifacts; denial writes nothing; approval writes once; no inferred health, timing or network measurements. |
-| C11 — Offline evidence | C10 cleared | **AF-015** — Prepare reviewed Pod/host network controls, rollback commands and independent observation for the real concurrent run. | **Prachi:** apply Ubuntu/cluster controls. **Aditya:** apply Mac controls. **Sahil:** record the named device/interface/time window using the reviewed observation procedure. | Actual concurrent outputs plus enforcement and observation evidence for the specified scope. Preserve trusted LAN traffic and pass the C11 concurrent/offline gate; absent evidence remains unavailable. |
-| C12 — Recovery and measurements | C11 cleared | **AF-016–AF-017** — Prepare bounded failure drills and comparable standalone/distributed measurements; inspect results and repair confirmed recovery defects. | **Aditya and Prachi:** perform reviewed restart/disconnect/Pod/Redis/cluster operations. **Sahil:** record timing, resources, quality and failure outcomes. | Canonical history survives, stale attempts are fenced, no duplicate final writes, and reproducible cold/warm results on named devices. Rerun affected checks after fixes. |
-| C13 — Candidate acceptance | C12 cleared | **AF-018–AF-019** — Codex reviews the integrated source/evidence; Claude fixes remaining defects and prepares the frozen demo instructions and claim list. | **Aditya and Yug:** operate three clean-start runs and record a backup. **Prachi:** operate the cluster. **Sahil:** compare results with evidence. **Vedant:** check selected model/runtime provenance. **Tanvi:** inspect artifacts and demo clarity. **Aditya:** accept the candidate and coordinate human Git promotion. | Three successful runs on the same documented setup, backup recording, honest claims, independent review and requester acceptance. This closes the alpha, not the later finals scope. |
+Ask only for facts/permissions that cannot be safely derived from current authoritative docs and
+source. Prefer a simple user answer over unnecessary device probing when the fact is straightforward.
 
-The AF rows below retain their dependency and acceptance meaning. For AF-001,
-C01 reviews the shared draft, C02 resolves setup/security decisions, and C03–C05
-prove its consumers. Dependency preparation may use that reviewed draft; neither
-AF-001 nor a dependent integration gate becomes verified before its full evidence
-exists. Do not claim a contract freeze from schema checks alone.
+Examples:
 
-## Verification and team explanation
+- which Windows/Linux machine is available for the current qualification pass;
+- whether the user permits a specific dependency/install action;
+- a fresh OS edition/build when release evidence requires freshness;
+- whether the user accepts a proposed architecture/security/product change.
 
-- Before building, name the smallest check that demonstrates the chunk's
-  changed behavior. Run it only with the required permission.
-- Claude supplies changed paths, exact commands, environment and observed
-  results. Codex inspects the combined diff and independently verifies the
-  material claims with proportionate authorised checks.
-- Reuse valid results tied to the same source/environment. Rerun checks affected
-  by changes; broaden only for a shared-boundary risk or a required gate. Do not
-  repeat a full suite after every edit or add CI triggers to police each chunk.
-- Exercise the relevant end-to-end path at each task acceptance gate and the
-  three final rehearsals. Contract tests cannot replace model, device, sandbox,
-  approval or network evidence. Tests reduce risk; they do not guarantee perfection.
-- After **every build and review cycle**, explain to Aditya: **Built** (plain
-  language plus one example), **Verified** (observed checks and limits), and
-  **Next / Human action** (names, instructions, return evidence and resume
-  condition). Review reports use `PASS`, `NEEDS FIX`, or `BLOCKED`; a code-review
-  pass does not clear an outstanding human or runtime gate.
+### During execution
 
-## AF implementation requirements
+Pause only for a real fork: architecture/product decision, protected-doc change, security boundary,
+destructive operation, unavailable credential, new installation/host action, or a manual device
+observation that blocks further implementation.
 
-### AF-001–AF-004 — Contracts and local execution
+### After execution
 
-| ID | State | Task | Depends on | Acceptance gate |
-|---|---|---|---|---|
-| AF-001 | in-progress | Freeze versioned node, job, attempt, event, approval, proof, HTTPS, Redis-key, and idempotency contracts | — | Coordinator, worker, UI, and manifests consume one contract version; schema examples pass the smallest contract check |
-| AF-002 | planned | Provision one pinned single-node K3s cluster on the authorised Ubuntu host and deploy pinned Redis 7.2.x behind ClusterIP | AF-001 | Kubernetes reports Ready Redis and worker placeholders; Redis is unreachable from the LAN; versions, digests, and licences are recorded |
-| AF-003 | planned | Build the smallest Docker worker image with FastAPI, one runtime adapter, the frozen Service API, and one real model | AF-001, AF-002 | A real prompt streams from a worker Pod; source, licence, revision, image digest, memory, and latency are recorded |
-| AF-004 | planned | Implement SQLite-backed coordinator state and the smallest local browser UI over one event stream | AF-001 | A local job reaches a truthful terminal state after restart; Chat and Control Center show live state while unfinished surfaces say unavailable |
+Request the smallest manual validation that the current environment cannot perform. Prefer a UI
+observation or one focused command before escalating to a larger diagnostic procedure.
 
-AF-001 has a [contract draft with eight passing local checks](backend/contracts/README.md),
-now including kind-matched output validators, typed stop reasons, and citation
-payloads with a grounding guard.
-The OD-06 pairing decision, shared consumers and requester verification remain
-open; the C05 application integration gate has not passed.
+A manual checkpoint does not create a new phase. Resume the same phase after the answer.
 
-C05 gate: the pinned Docker image runs in a Ready Kubernetes Pod, one real
-response streams through the worker API, and the coordinator persists the job,
-attempt, model, device, and timing record. No workflow work starts before this
-spine passes.
+---
 
-### AF-005–AF-007 — Distributed execution
+# Phase 1 — Cross-platform foundation
 
-| ID | State | Task | Depends on | Acceptance gate |
-|---|---|---|---|---|
-| AF-005 | planned | Connect the worker API and executor through Redis Streams, leases, cancellation, bounded retention, and cleanup | AF-002, AF-003 | One queued attempt is consumed and acknowledged; a killed consumer leaves recoverable pending work; Redis restart loses no canonical record |
-| AF-006 | planned | Route from the Mac coordinator to the Kubernetes Service using capability, health, queue, and explicit-target rules | AF-003–AF-005 | Mac -> authenticated Service -> Redis -> executor -> SSE response completes with visible route reason and local fallback |
-| AF-007 | planned | Finish the usable Chat and Control Center slice with guided preflight/self-test, node health, Pod readiness, model, queue, progress, cancel, disconnect, and fallback state | AF-004–AF-006 | A fresh documented setup selects the curated manifest and reaches a real self-test; every displayed value has a source and missing evidence displays unavailable |
+**Status: SOURCE-IMPLEMENTED & RUNNER-QUALIFIED (PHYSICAL DEVICE ACCEPTANCE PENDING)**
 
-C06 gate: a real Mac -> Kubernetes Service -> Redis -> executor Pod -> Mac
-inference completes, and stopping the cluster leaves the Mac workspace and its
-canonical history usable.
+## Phase 1 outcome
 
-While C06 is unverified, preserve the standalone baseline and repair the
-existing distributed path before C07. Infrastructure expansion remains blocked. Do not add nodes, replicas, Helm,
-Ingress, another broker, or another runtime to repair an unproven single path.
+Transform the existing macOS-first desktop/runtime assumptions into a portable Refinix foundation
+that can be built toward supported Windows, macOS and Linux desktop profiles without changing the
+product's architecture or forcing users to operate developer infrastructure.
 
-### AF-008–AF-011 — Signature workflows
+At the end of Phase 1, the repository should have one explicit cross-platform foundation for:
 
-| ID | State | Task | Depends on | Acceptance gate |
-|---|---|---|---|---|
-| AF-008 | planned | Implement scan rendering plus local OCR/vision extraction with source hash, page mapping, and explicit uncertainty through the shared job contract | AF-003, AF-006 | The public sample scan produces structured, page-linked extraction without fabricated missing values |
-| AF-009 | planned | Add the minimum local SOP retrieval, cited drafting, Word generation, and artifact validation path | AF-008 | `inspection_report_to_approval_note` returns an openable cited `.docx` with checksum |
-| AF-010 | planned | Implement bounded repository context and patch generation inside an assigned temporary workspace | AF-003, AF-006 | `repository_request_to_validated_patch` returns an applicable patch without modifying the canonical repository |
-| AF-011 | planned | Run each approved validation command as a short-lived restricted Kubernetes Job Pod | AF-002, AF-010 | Default-deny egress, non-root execution, limits, deadline, cleanup TTL, command output, and artifact hashes are observed; no Docker socket is mounted |
+- platform data/config paths;
+- local service/application lifecycle;
+- app-managed inference-runtime integration;
+- document/PDF/image dependencies;
+- bounded Code filesystem access;
+- protected credential storage abstraction;
+- retained shared job/identity interfaces for later peer execution;
+- installer/dependency/sandbox prerequisites;
+- exact support-profile assumptions ready for later device qualification.
 
-C09 gate: the application produces one real Word approval note and one real
-validated code patch through the same Service, Redis, job, event, and approval
-contracts.
+Phase 1 establishes these foundations; Phase 2 proves the complete standalone product workflows.
+The local part of Phase 4 closes sandbox/recovery/proof behaviour. Phase 5 turns that standalone
+product, including qualified in-app updates, into the published Beta candidate. Phase 3 proves
+trusted peer execution after Beta and then repeats the relevant Phase 4 checks for exposed peer paths.
 
-### AF-012–AF-015 — Concurrency, approvals and offline evidence
+## Starting point
 
-| ID | State | Task | Depends on | Acceptance gate |
-|---|---|---|---|---|
-| AF-012 | planned | Run independent Documents and Code attempts concurrently through separate Redis consumers and Pods | AF-005, AF-009, AF-011 | Both jobs progress simultaneously, retain separate attempt/artifact state, and show honest queue time |
-| AF-013 | planned | Enforce approval before canonical writes and bind it to the exact action, target, and attempt | AF-004, AF-009, AF-011 | Denial writes nothing; retry cannot reuse a stale approval; approval performs one bounded final write |
-| AF-014 | planned | Produce per-job Proof Cards from SQLite, Redis, Kubernetes, model, validation, integrity, approval, and network evidence | AF-012, AF-013 | Every displayed value has an identified source and observation window; unavailable evidence is not inferred |
-| AF-015 | planned | Enforce default-deny Pod egress and host public-egress blocking while retaining authenticated Service traffic | AF-011, AF-014 | The real concurrent run completes with zero observed public outbound flow in the named interval and only documented LAN/cluster flows |
+The current repository already contains substantial working/prototyped behaviour:
 
-C11 gate: Documents and Code complete concurrently on distributed compute,
-with visible Pods, Redis queue state, routing, approvals, artifacts, and scoped
-zero-egress evidence.
+- a macOS desktop path using the existing shell/lifecycle and current frontend;
+- coordinator SQLite state, Chat/context, document, Code, approval and artifact paths;
+- current Ollama runtime integration and a measured Qwen3.5-4B baseline;
+- worker protocol, pairing/revocation, receipts/leases/events and distributed Code paths;
+- K3s/Redis/executor/validation infrastructure on the retained managed Linux profile;
+- Proof Card source/UI with network evidence still incomplete;
+- historical device/runtime measurements and synthetic fixtures.
 
-### AF-016–AF-019 — Recovery and candidate acceptance
+Known portability gaps include macOS-specific packaging/native document dependencies, OS-specific
+credential storage, Windows-safe bounded filesystem operations, a desktop package that does not yet
+contain the full peer execution role, and unqualified runtime/installer/sandbox paths on the three
+OS families.
 
-| ID | State | Task | Depends on | Acceptance gate |
-|---|---|---|---|---|
-| AF-016 | planned | Exercise cancellation, executor-Pod loss, Redis restart, cluster loss, retry, and local fallback | AF-012–AF-015 | Failure is recoverable, canonical history survives, and no duplicate final write occurs |
-| AF-017 | planned | Run the same standalone and Kubernetes fixtures; record cold/warm latency, queue time, RAM/VRAM, restarts, and output quality | AF-008–AF-016 | Results are reproducible and slower results are reported honestly |
-| AF-018 | planned | Review the integrated source, licences, evidence, demo claims, and remaining blockers | AF-017 | Every claimed feature is observed; planned or broken paths are labelled and excluded from the script |
-| AF-019 | planned | Run the frozen demo from clean start three consecutive times and record one backup demonstration | AF-018 | Three successful runs use the same documented setup and public sample inputs |
+### Standalone-first priority
 
-C13 gate: no feature work remains. Only demo-breaking fixes, evidence repair,
-and rehearsal may enter the internal candidate.
+For Beta 0.1, prioritise a dependable standalone Refinix installation on the
+selected Windows, macOS and Linux profiles before expanding the trusted-device
+mesh.
 
-## Internal demo order
+The immediate target is:
 
-1. Show the Ready worker, executor, and Redis Pods plus the worker and internal
-   Redis Services; explain that Docker built the pinned workload images.
-2. Open the application and show Chat, Documents, Code, and Control Center.
-3. Show the installed model, Kubernetes worker, queue, and route reason.
-4. Block public Internet and start the named observation window.
-5. Start the scanned-report workflow and the code workflow.
-6. Show Redis dispatch and separate executing Pods without exposing payloads.
-7. Open the cited Word artifact and the validated code patch.
-8. Approve one bounded write, deny another, then terminate one executor Pod.
-9. Show recovery, both Proof Cards, and the end of the observation window.
+download/install -> detect hardware -> recommend compatible local models ->
+set up or import a model -> self-test -> use Chat, Documents and Code locally ->
+persist and reopen work successfully.
 
-## Optional work after verified tasks
+Then qualify the in-app update and recovery journey on each advertised OS profile before publication.
 
-Proceed to the next eligible task only when its prerequisites and human
-checkpoint are clear. C07–C09 remain required after C06. Additional scope needs
-requester approval and these prerequisites:
+During this portability pass:
 
-1. **After C09 passes:** add one bounded image-understanding moment and one
-   calculation-with-steps inside the approval note.
-2. **After C11 passes:** add a second executor replica and prove Redis-backed
-   concurrency and Pod-loss recovery on the same cluster.
-3. **After C13 passes:** evaluate one additional physical worker or
-   the narrow text-only part of FR-019.
+- fix immediately any defect that blocks one of the selected OS profiles,
+  causes data loss/corruption, weakens security/isolation, prevents installation,
+  prevents model setup/inference, or makes a core standalone workflow unusable;
+- record non-blocking workflow, model-quality, artifact-quality and UI regressions
+  for the dedicated stabilization pass rather than interrupting cross-platform
+  foundation work;
+- after standalone operation is established across all three OS families, run a
+  focused stabilization/bug-fix pass before tester-preview packaging and publication;
+- trusted-device discovery, pairing, distributed execution and scheduling remain
+  part of the product architecture, but should not delay a usable standalone
+  build. Resume that work after Beta 0.1 when the standalone baseline is
+  stable and schedule permits.
 
-Do not unlock multi-node Kubernetes, voice, PPT, Excel, broad P&ID support,
-another runtime, or another broker for the alpha candidate.
+This is a **Beta 0.1 release-scope reduction**. Discovery, pairing, peer-agent packaging, remote
+execution, fleet scheduling and private-server use are not Beta prerequisites. Preserve their source
+and shared contracts for post-Beta work, with their security and acceptance requirements intact.
+Do not make standalone workflows or Beta installation depend on a second machine.
 
-## After internal selection: finals tasks
+## Phase 1 checklist
 
-This later scope is not activated by the alpha execution pass. Anyone may
-implement it. Define named human checkpoints from then-current hardware and
-requirements before starting it; do not retain permanent build assignments.
+### A. Current profile facts and assumptions
 
-| Task | Focus | Exit gate |
-|---:|---|---|
-| F01 | Triage judge feedback and freeze the finals claim set | Every accepted change maps to a PRD requirement or observed demo weakness |
-| F02 | Harden node identity, pairing credentials, compatibility checks, and revocation | Invalid, expired, and revoked workers are rejected |
-| F03 | Harden retries, cancellation, worker-loss recovery, idempotency, and cleanup | Interrupted jobs recover without duplicate final writes or retained temp data |
-| F04 | Improve OCR/vision on the fixed public scan set | Page mapping and uncertainty meet the recorded quality threshold |
-| F05 | Improve local retrieval, citations, drafting, and Word validation | The approval note is grounded, readable, cited, and reproducible |
-| F06 | Improve repository context selection and patch validation | The coding fixture passes without unrestricted repository transfer |
-| F07 | Harden the Linux sandbox and verify its actual resource/network boundaries | Escape, network, timeout, process, and filesystem checks fail safely |
-| F08 | Complete guided setup, capability detection, manifests, and offline bundle import | A reset installation reaches honest self-test status without silent downloads |
-| F09 | Finish Control Center, approval UX, evidence semantics, and Proof Cards | No security or health value is hard-coded or inferred from missing evidence |
-| F10 | Benchmark standalone versus distributed cold/warm runs | Same fixtures produce honest performance and quality comparisons |
-| F11 | Break the complete system across supported demo machines and repair blockers | Full demo survives worker loss, bad input, denied approval, and unavailable evidence |
-| F12 | Freeze code, licences, artifacts, instructions, video, and presentation | Three clean rehearsals pass; no unverified capability appears in the pitch |
+- Select/confirm one narrow candidate desktop profile in each OS family for the first Beta path.
+- Derive candidate tiers from official dependency/model data and published benchmarks first. Record
+  minimum versions, CPU/backend, RAM/VRAM and storage, with measured/estimated limits distinguished.
+  Device brands are labels. Arrange remaining package/device checks through available machines,
+  suitable CI or volunteer observations; the user need not own all target hardware.
+- Record OS edition/architecture/backend facts from current user/device evidence when freshness is
+  required; do not treat old inventory as fresh release acceptance.
+- Keep capability support per profile: an inference-capable profile does not automatically gain a
+  local sandbox.
+- Do not drop Windows, macOS or Linux to simplify the Beta direction.
 
-## Definition of done for every implementation task
+**Human checkpoint:** if fresh device facts are needed, ask the user directly for the smallest set of
+facts first. Run larger probes only when the user authorises them or the simple fact is insufficient.
 
-- The task's real caller and shared contract are used; no parallel mock path is
-  sold as implementation.
-- Trust-boundary inputs are validated and failures are visible.
-- Non-trivial logic leaves the smallest runnable regression check.
-- The implementer reports exact changed paths and commands actually run.
-- The reviewer inspects the current combined diff and reruns only authorised
-  checks needed for the claim.
-- Source, pinned version or commit, licence, network behaviour, and material
-  changes are recorded for reused open-source components.
-- Runtime evidence is labelled `prototyped` or `verified` only after it is
-  observed on the named device.
+### B. Platform abstraction and durable data
 
-## Outside the alpha scope
+- Use platform-native Refinix data roots and keep durable data outside replaceable application files.
+- Preserve compatibility-sensitive legacy `.aegisforge` state until a separately authorised,
+  versioned migration is implemented and verified.
+- Keep structured state in SQLite; do not move canonical state into Markdown or network shares.
+- Define portable paths for temporary jobs, artifacts, corpus/index data and model manifests.
+- Preserve owner-only protections where supported.
+- Keep credentials/secrets out of SQLite/plaintext config when OS-protected storage is required.
 
-- model sharding or pooled VRAM;
-- training or fine-tuning;
-- a generic multi-agent or visual workflow builder;
-- multi-node or highly available Kubernetes, Helm, an operator, a service mesh,
-  Redis Cluster, another message broker, or a custom model runtime;
-- production multi-user IAM, high availability, or coordinator transfer;
-- voice, PPT, Excel, and broad P&ID support before the two signature workflows
-  and distributed proof are stable;
-- perfect installers for every operating system.
+### C. Desktop/local-service lifecycle
 
-Each exclusion that the problem statement names is recorded against its source
-line in [problem-statement coverage](docs/evaluation.md#11-problem-statement-coverage).
-Exclusion means excluded from the alpha, not abandoned: multilingual
-and voice work is FR-019 in the finals scope.
+- Preserve the current UI and coordinator harness.
+- Make startup/shutdown/service discovery behaviour portable rather than embedding macOS-only
+  assumptions.
+- Keep UI/local service endpoints loopback-bound.
+- Ensure failure states are truthful when a required runtime/native dependency is unavailable.
+- Do not introduce a new frontend framework merely for portability.
 
-Add an excluded item only after its prerequisite task passes and Aditya accepts
-the resulting risk to the frozen demo.
+<a id="d-app-managed-inference-runtime"></a>
+### D. Reused local runtimes and compatible model admission
+
+- Reuse the existing Ollama adapter as a product path for installed local Ollama models, without
+  copying weights. Keep the managed upstream llama.cpp path for users who need it.
+- Select the backend from model origin internally; show runtime/source on entries. Users with
+  Ollama may also download managed models. No mandatory technical runtime chooser or second install.
+- Preserve managed-engine executable/configuration/integrity ownership; an external updater cannot
+  replace its bytes. Broaden managed model choice beyond the current static measured entry.
+- Replace blanket local exact-profile gates with actual API/format/task capability, health/locality,
+  resource and data/tool-policy admission. Preserve measured evidence honestly; no spoofed versions,
+  invented qualification, weakened worker checks or unsafe host execution.
+- A newer Ollama version alone does not block normal work. Refresh metadata and explain real missing
+  features/security exclusions, offering normal graphical upstream update/start guidance under user
+  authority rather than requiring every customer to maintain a measured version.
+- Preserve streaming, cancellation, context bounds, reasoning, structured parsing, model identity,
+  task validators, persisted history and approvals across both adapters and every affected caller.
+- Keep inference local/offline and reject cloud-backed choices before work is sent.
+- Reuse allocation/loading/queuing features for multiple models/jobs. Permit concurrency where
+  capacity allows it; do not impose a universal one-model rule or disturb other Ollama clients.
+- Use lightweight hardware facts and published estimates for recommendations, not a mandatory
+  optimizer, per-model benchmark or hardware allowlist. Real format/capacity failures stay visible.
+
+
+### E. Cross-platform document/image foundation
+
+- Identify and replace/adapt Quartz/AppKit-only rendering/processing assumptions needed by Beta
+  document workflows.
+- Preserve source hashes, page association, uncertainty and artifact/citation contracts.
+- Keep FTS5 available as the qualified lexical retrieval baseline.
+- Do not use embeddings as a substitute for missing PDF/image rendering or artifact generation.
+- Keep semantic retrieval as later qualified work unless required by the current authorised scope.
+- Ensure generated artifacts use portable paths and do not depend on the source checkout.
+
+### F. Cross-platform bounded Code access
+
+- Preserve explicit repository/folder selection and current access/approval modes.
+- Replace/adapt descriptor/platform assumptions that do not work safely on Windows without falling
+  back to unrestricted path access.
+- Keep traversal/symlink/link escape protections and canonical-write approval behaviour.
+- Preserve local Apply/Undo as its explicitly labelled non-sandbox local mode until qualified
+  sandbox execution proves a stronger route.
+- Do not silently read the entire repository to solve selection friction.
+
+<a id="g-protected-credentials-identity-and-peer-agent-packaging-foundation"></a>
+### G. Protected credentials, identity and retained peer interfaces
+
+- Define OS-appropriate protected credential storage for macOS, Windows and Linux.
+- Preserve scoped relationship identity and revocation semantics.
+- Qualify local protected storage and installation identity without requiring discovery, pairing or
+  a packaged peer execution agent. Complete peer packaging in the deferred Phase 3.
+- Do not require Kubernetes, Redis or peer certificates for standalone Beta use.
+- Preserve the existing authenticated worker/job contract so later peer execution can reuse its
+  receipts/cancellation/reconciliation semantics.
+
+### H. Installer/dependency feasibility
+
+- Determine the supportable application/runtime/native-library packaging route for each candidate OS
+  profile.
+- Identify signing/notarisation, permissions, driver/virtualisation, storage and licence
+  prerequisites early.
+- Preserve models as separately managed artifacts where appropriate; do not bake large mutable model
+  weights blindly into application packages.
+- Ensure normal end users do not need Python/package-manager/certificate/Kubernetes setup in a
+  terminal for advertised capabilities.
+- Record unsupported prerequisites honestly rather than weakening security or faking readiness.
+
+### I. Sandbox feasibility boundary
+
+- Preserve the existing restricted Kubernetes validator as a real candidate/evidence path.
+- Select at least one safe local Beta Code-validation route that can later be qualified end-to-end
+  on an eligible advertised profile; a remote sandbox is not a standalone Beta dependency.
+- Do not treat a container, timed host subprocess or remote inference peer as proof of sandbox
+  isolation.
+- Windows Home limitations must be considered; Windows Sandbox cannot be assumed universal.
+- No unsafe host-execution fallback.
+
+## Phase 1 completion condition
+
+Phase 1 is complete only when the user accepts that the repository has a coherent, implementable
+cross-platform foundation and there are no unresolved macOS-only assumptions blocking the selected
+Windows/macOS/Linux Beta profiles at the architecture/source level.
+
+Completion should include:
+
+- the chosen candidate profile assumptions for all three OS families;
+- portable platform/data/credential abstractions in source where required;
+- a defined/implemented local runtime packaging direction with no silent terminal dependency;
+- a portable document-processing route for the Phase 2 workflow;
+- safe bounded Code path handling across the selected profiles;
+- retained shared job/identity interfaces without a peer-packaging completion gate;
+- a safe sandbox route identified for later integrated qualification;
+- known external/manual/device gates listed clearly.
+
+**Phase 1 does not require:** publication, full model lifecycle UX, complete local document/code
+quality acceptance, updater acceptance, final Proof Card egress evidence or public Beta installers.
+Those belong to the later standalone/release sections. LAN discovery, pairing, routing and peer
+packaging remain deferred until after Beta.
+
+---
+
+# Phase 2 — Complete standalone Refinix
+
+**Status: SOURCE-IMPLEMENTED & RUNNER-QUALIFIED (PHYSICAL DEVICE ACCEPTANCE PENDING)**
+
+## Phase 2 outcome
+
+Make each selected desktop profile useful through the existing interface, with broad compatible
+local models, automatic task-to-model routing and useful Chat/Documents/Code workflows. Reuse existing
+infrastructure and published evidence; do not certify every model as a prerequisite.
+
+## Phase 2 required outcomes
+
+- Persistent **Settings -> Models** lifecycle:
+  - existing Ollama and managed entries with runtime/source identity, plus broad upstream discovery;
+  - explicit compatible download or verified offline import;
+  - progress/cancellation;
+  - provenance/integrity verification;
+  - lightweight compatibility/health/locality information and honest task failures;
+  - enable/disable;
+  - safe removal without losing chats or unrelated models.
+- Reuse download/import integrity, progress and cancellation. Local checks or real task execution
+  show observed results without mandatory synthetic certification for every model/version. Customers
+  do not register qualification profiles. Preserve app/tool/package safety evidence separately.
+- Recommend using lightweight hardware facts and published/estimated requirements. Users may choose
+  beyond recommendations; show source, evidence, format/runtime needs and resource warnings. No
+  hardware-brand/device allowlist or compulsory benchmark. Ordinary runtime remains offline.
+- Implement automatic local assignment from workflow/prompt/attachments, available capabilities
+  and capacity; preserve optional manual overrides and persist a concise routing reason.
+- Exercise multiple model identities/jobs and representative Chat/Documents/Code tasks, including
+  existing Ollama and managed paths. Use available small models and deterministic fixtures where
+  appropriate; do not require a large model download or claim mocked checks establish real performance.
+- Demonstrate capacity-aware concurrent work or queuing, preserving cancellation and other clients.
+- Real multi-turn Chat with bounded context, reasoning behaviour, cancellation, persisted history and
+  truthful omissions/failures.
+- Grounded scan/image + selected SOP -> readable Word artifact with page/source citations and
+  uncertainty preserved.
+- Reviewable Code proposal with clear selection/permission scope and preserved local Apply/Undo
+  distinction.
+- Local source isolation and no cross-project permission leakage.
+- Current UI remains the product surface; no frontend rewrite.
+- Each advertised desktop profile remains useful without any peer.
+
+## Human/device checkpoints
+
+Use real device/model checks only when authorised. Ask the user for simple device/UI observations
+before escalating to broad diagnostic commands. Record exact identities/settings for observed runs;
+do not extrapolate one result to another or make every model's measurement a local admission gate.
+
+## Phase 2 completion condition
+
+A user can install/configure the selected local dependencies through the intended product path and
+complete the narrow standalone Chat/Documents/Code journey on the supported profiles, with truthful
+capability status and without public-cloud inference.
+
+---
+
+# Phase 3 — Trusted-device mesh
+
+**Status: DEFERRED UNTIL AFTER BETA 0.1; NOT A BETA RELEASE GATE**
+
+Preserve existing source, contracts and historical evidence. Do not resume mesh expansion merely
+because a local Beta change touches shared code; finish the authorised standalone section first.
+
+## Phase 3 outcome
+
+Allow normal Refinix installations on Windows, macOS and Linux to discover, trust and use each
+other's eligible compute through the product UI, without making ordinary peer machines Kubernetes
+nodes.
+
+## Phase 3 required outcomes
+
+- App-managed peer execution using the existing bounded job protocol.
+- Cross-OS and same-OS peer operation on selected profiles; no hidden Linux requirement.
+- Local discovery plus guided address fallback.
+- Explicit two-sided pairing, authenticated encrypted traffic and OS-protected credentials.
+- Pause sharing, revoke, stop/cancel and receiver-visible remote-work controls.
+- Capability/model/health advertisement only within trusted relationships.
+- Remote Chat transports bounded selected context rather than only the latest raw request.
+- Remote Code returns the patch and matching validation evidence before any approved canonical write.
+- Documents may remain local when policy/capability requires it; routing must say so honestly.
+- Automatic model/device selection applies hard trust/data/capability filters and fresh capacity.
+- Receiver-wide admission prevents overcommit across multiple requesting users/workspaces.
+- User-pinned targets never silently move.
+- No pooled VRAM, model sharding or merged workspaces.
+
+## Phase 3 completion condition
+
+At least two real Refinix installations can pair graphically and execute bounded work across the LAN
+with the requesting coordinator retaining canonical state. The user can see which model/device was
+selected and why, and the receiver can control shared compute.
+
+---
+
+# Phase 4 — Safe execution, recovery and sovereignty evidence
+
+**Status: LOCAL PATHS SOURCE-IMPLEMENTED & RUNNER-QUALIFIED (DEVICE ACCEPTANCE PENDING); PEER PATHS FOLLOW PHASE 3**
+
+## Phase 4 outcome
+
+Qualify the standalone product's sandbox, failure, recovery, approval and network-evidence behaviour
+before Beta. Extend the same requirements to peer paths after Phase 3; peer acceptance does not
+block the local release.
+
+## Phase 4 required outcomes
+
+- At least one qualified local Code sandbox execution profile with observed network denial, host-file
+  isolation and resource limits.
+- No unsupported desktop profile is advertised as having local sandbox execution.
+- Canonical writes remain approval-bound and idempotent.
+- Local runtime disconnect/restart, cancellation, validation failure, no-compatible-model,
+  busy/low-memory device and denied approval are handled visibly before Beta. Peer disconnect,
+  revoked relationships, receiver admissions and ambiguous remote receipts are qualified after Phase 3.
+- Retry/recovery reconciles uncertain work before creating another attempt; duplicate canonical
+  writes are prevented.
+- Status UI shows real model, device, stage, queue/failure state and routing reason.
+- Sovereignty evidence distinguishes enforcement from observation.
+- Scoped independent public-egress evidence is captured for representative local workflows before
+  Beta and paired workflows after Phase 3; unavailable evidence remains unavailable.
+- Proof Cards bind job/model/device/input-output hashes/validation/approval/network observation
+  without overstating universal security.
+
+## Phase 4 completion condition
+
+The reviewer-facing workflows survive ordinary failures without manual database repair, unsafe
+fallbacks or fabricated green states, and the demonstrated sovereignty claim is tied to actual
+observed/enforced evidence.
+
+---
+
+# Phase 5 — Beta packaging, acceptance and publication
+
+**Status: ACTIVE — BETA 0.1 PUBLICATION & DEVICE ACCEPTANCE**
+
+## Phase 5 outcome
+
+Produce the first defensible standalone **Refinix Beta 0.1** on Windows, macOS and Linux, including
+in-app updates and recovery — reached through the launch sequence above: a natively qualified public
+Beta first, device testing on its downloads, one repair batch, then device acceptance.
+
+## Phase 5 required outcomes
+
+- Publish an exact supported OS/edition/architecture/backend/capability matrix containing at least
+  one qualified profile in each of Windows, macOS and Linux.
+- Build immutable packages from one designated source version/commit.
+- Verify shipped source/resources, dependency/model manifests, notices, integrity and platform
+  signing/notarisation requirements.
+- Nondeveloper journey:
+  website candidate -> package -> install -> hardware detection -> model setup/import -> self-test ->
+  standalone work -> persist/reopen -> in-app update -> offline restart with preserved work.
+  Code sandbox validation is demonstrated locally on an eligible profile; other profiles disclose
+  their validation limits without requiring peer setup.
+- Test first launch/relaunch, missing/denied dependencies/permissions, insufficient disk,
+  cancellation, unsupported capability and uninstall/data preservation.
+- Verify that the package uses its recorded app-managed engine and still performs offline work
+  after an unrelated system-runtime update/change. Release-engineering checks cover wrong/missing
+  packaged engine bytes and qualification-record mismatch with truthful refusal and graphical recovery.
+- Qualify a Refinix release transition that changes the managed engine; matching profiles, selected
+  models, local work, migration/recovery and preserved state must work without customer qualification.
+- Exercise Settings -> Models after onboarding.
+- Trace and reuse existing updater/packaging code where suitable, then qualify **Settings -> Updates**
+  connected check/download/install/restart and verified offline import with two labelled builds on
+  every published Beta profile, following `docs/releases.md`. No silent checks or unverified controls.
+- Rehearse authenticated **manual full-package replacement and recovery** on every published Beta
+  profile as a recovery path. It is not a substitute for the in-app updater unless the user explicitly
+  approves changing this Beta scope. An unqualified updater remains a release blocker.
+- Preserve chats, model references, credentials, artifacts and compatible state across the offered
+  replacement/recovery path.
+- Release notes disclose Beta limitations, supported models/targets and recovery/removal guidance.
+- User reviews and accepts the actual evidence before publication.
+- Publication/GitHub/release writes remain separate explicitly authorised human actions.
+
+## GitHub/release boundary
+
+Repository flow remains:
+
+`member branch -> dev -> main -> CI/build gates -> designated version -> platform packages -> signing/verification -> versioned release assets -> website/update metadata`.
+
+A merge/change on `main` does **not** update installed applications. GitHub Releases is the current
+initial public artifact-hosting candidate, subject to the release contract. Users must receive
+versioned verified packages, not source checkouts or CI artifacts presented as releases.
+
+## Phase 5 completion condition
+
+Only after every exposed Beta capability passes its applicable acceptance on the shipped package,
+and the user accepts the evidence, may a **Download Refinix Beta** link be published.
+
+---
+
+# After Beta 0.1 — additional product work
+
+The production direction continues after Phase 5. These are not prerequisites for the first Beta
+unless the user deliberately promotes one into the Beta claim set.
+
+## Beta 0.2 / 0.3 improvements
+
+- complete the deferred Phase 3 trusted-device mesh and peer-specific Phase 4 acceptance;
+- smarter fleet scheduling, queue/transfer estimates and fairness across requesting users/workspaces;
+- stronger recovery/performance/Proof Card UX and measured cache tuning;
+- hybrid semantic + lexical retrieval, corpus lifecycle and curated memory;
+- additional qualified models and calibrated recommendation scoring;
+- more OS/hardware/backend/sandbox profiles;
+- extend the qualified Beta updater with additional profiles/transitions and improvements justified
+  by measured need; retain explicit connected actions and verified offline import.
+
+## Finals / production maturity
+
+- organisation/private-server users, administrators, quotas and separately authorised shared corpora;
+- broader client/receiver/toolchain qualification;
+- complete update/migration/rollback/mixed-version/signing-key recovery matrices;
+- deeper threat/resource/admission testing;
+- additional language/voice/media capability packs where justified;
+- optional evaluated adapters/personalisation with separate approved datasets and held-out tests;
+- finals candidate integration, judge feedback, rehearsal/support and eventual full production qualification.
+
+## Explicitly not implied by the phase plan
+
+The plan does not require model sharding, pooled VRAM, foundation-model training, arbitrary model
+runtime code, cloud inference, employee project-management features, a React rewrite, a new generic
+agent framework, Kubernetes on every desktop, or high-availability coordinator failover for Beta.
+
+---
+
+# Evidence and status recording
+
+- `docs/evaluation.md` remains evidence/reference, not the product contract.
+- `docs/devicespecifications.md` remains historical/device evidence; fresh support claims need fresh
+  device/profile observations.
+- `docs/worker-operations.md` remains the managed Linux/Kubernetes operational runbook.
+- `agent-memory/` remains searchable historical request/change memory.
+- The retired `docs/archive/prd.md`, `docs/archive/architecture.md`, `docs/archive/workflows.md` and `docs/archive/TechStack.md` remain
+  compatibility/reference snapshots. Current requirements come from `docs/PROJECT.md`.
+
+Agents must obtain user permission before changing these protected docs, as defined in `AGENTS.md`.
