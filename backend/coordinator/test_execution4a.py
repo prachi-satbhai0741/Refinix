@@ -669,6 +669,23 @@ class TestWorkbookReading(unittest.TestCase):
                 else:
                     self.assertEqual(len(xlsx._sheet_cells(root, "Sheet", [value], "x.xlsx")), 1)
 
+    def test_hidden_only_workbook_reports_only_real_omissions(self):
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(workbook())) as src, zipfile.ZipFile(out, "w") as z:
+            for name in src.namelist():
+                content = src.read(name)
+                if name == "xl/workbook.xml":
+                    content = content.replace(b"<sheet ", b'<sheet state="hidden" ')
+                z.writestr(name, content)
+        with self.assertRaises(xlsx.SheetError) as caught:
+            xlsx.read(out.getvalue(), "hidden.xlsx")
+        self.assertEqual(caught.exception.code, "empty")
+        self.assertIn("hidden", str(caught.exception))
+        self.assertNotIn("sheet limit", str(caught.exception))
+        with patch.object(xlsx, "MAX_SHEETS", 0), self.assertRaisesRegex(
+                xlsx.SheetError, "1 omitted by the sheet limit"):
+            xlsx.read(out.getvalue(), "hidden.xlsx")
+
     def test_sheet_65_is_reported(self):
         out = io.BytesIO()
         with zipfile.ZipFile(io.BytesIO(workbook())) as original, zipfile.ZipFile(out, "w") as z:

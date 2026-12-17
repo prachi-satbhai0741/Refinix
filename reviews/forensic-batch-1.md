@@ -1,5 +1,23 @@
 # Batch 1 · Action identity and persistence
 
+## PR 99 review · 17 December 2026
+
+Combined clean LF verification covered 2,371 Python and 259 Node tests. After isolated retries, 2,555 passed, 75 skipped and zero failures or errors remained.
+
+The combined review starts at `c53f4ac` on `yug`. The [verification ledger](forensic-verification.md#pr-99-review) records the run separately from the original batch below.
+
+- `backend/coordinator/code_service.py:300,506,760,1320,1371` takes the database lock before the repository lock during disconnect. Job registration, cancellation by ID and removal use the database lock alone. Repository cancellation sets the event under the repository lock. Other service lock sections release it before database work. A valid reply arriving after stop now explicitly closes the local job and attempt before raising 409. The previous CodeError handler also handled this case. A cancelled validation returns a cancellation receipt and writes an audit event without replacing the latest validation with a failure.
+- `backend/coordinator/db.py:723,727,1023,1097,2337,2981` serializes bulk calls, restricts cleanup tables to attachments and artifacts, discards malformed receipts without unlinking and retries transient failures individually. Empty or missing folded terms yield a zero-width span. Missing writes and missing or terminal launches are harmless. Launch events use the actual prior state. `backend/coordinator/server.py:1552` publishes only an existing event. No Python caller uses a direct `.cursor()` writer. Multi-statement writes still require the transaction lock.
+- Regression locations under `backend/coordinator/` are `test_execution4c.py:326`, `test_sandbox_local.py:584`, `test_approvals.py:119,129,134,157` and `test_repo_windows.py:240`.
+
+### R48 qualification
+
+`backend/coordinator/winfs.py:56–60,479` retains FILE_LIST_DIRECTORY and excludes FILE_SHARE_DELETE on the connected root and each directory opened beneath it. Ancestors above that root are traversed by Windows during path resolution. SeChangeNotifyPrivilege does not grant list access to a directory explicitly opened for listing. A denied intermediate open stops the walk, releases the pinned root and never retries with metadata-only access.
+
+The intermediate denial fixture simulates the API response. Native qualification still needs a standard non-admin Windows account with bypass-traverse enabled and a preconfigured NTFS tree. Verify direct child access succeeds through a traverse-only intermediate directory, then verify Refinix refuses that path. With list access granted, confirm the read succeeds and a second process cannot rename or delete each pinned directory until release. No ACLs or privileges were changed.
+
+## Original batch record
+
 15 December 2026 · Windows · yug · working tree based on ff9408f
 
 **Implemented and tested locally. Release acceptance remains on hold.** This follows section 1 of the [forensic plan](forensic-plan.md), which groups findings differently from the earlier session log. R01 remains a product decision. Full access, approval lifetime and one-shot consumption rules are unchanged. No migration or dependency change.

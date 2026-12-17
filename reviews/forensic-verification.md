@@ -1,5 +1,33 @@
 # Offline verification ledger
 
+## PR 99 review
+
+17 December 2026 · Windows · Python 3.13.2 · Node 22.17.1 · local branch `yug`
+
+Combined clean LF verification covered 2,371 Python and 259 Node tests. After isolated retries, 2,555 passed, 75 skipped and zero failures or errors remained. The [Batch 1](forensic-batch-1.md) and [Batch 2](forensic-batch-2.md) reviews list the changed lines and 13 added regression methods.
+
+A fresh detached local clone at `c53f4ac47f397cbb342e06324f8b82a284166134` used core.autocrlf=false and core.eol=lf. Initial status was clean. All 414 tracked files matched their Git blobs and all 372 LF files had LF working bytes. Applied the unstaged binary diff for backend and scripts with git apply. The 17-file patch matched the original before and after testing. SHA-256 was `3390b7f2f76a344fcee7951786aeceb44a4d8d300770cd20bf0e9c385338abcc`. Audit text is outside the tested patch.
+
+| Offline selection | Run | Pass | Skip |
+|---|---:|---:|---:|
+| Coordinator, 33 modules | 1,562 | 1,523 | 39 |
+| Desktop, updates, archive, release and credentials | 309 | 295 | 14 |
+| Worker, contracts and deployment simulations | 378 | 358 | 20 |
+| Six script modules | 75 | 73 | 2 |
+| C07 fixtures | 33 | 33 | 0 |
+| Site, launcher and APT simulations | 14 | 14 | 0 |
+| Node | 259 | 259 | 0 |
+| **Total** | **2,630** | **2,555** | **75** |
+
+Used the [offline selections](forensic-batch-0.md#commands-and-diagnostic-boundaries), [Git Bash simulations](forensic-worker-followup.md#posix-shell-test-adaptation) and [site and launcher adapters](forensic-transcript.md). The coordinator harness initially included an extra PowerShell terminator. Correcting the range allowed all three groups to run. The first full run had failures and errors. Each rerun replaces the same method once.
+
+- Four Windows hard-link and junction errors passed outside the sandbox. The ten-method selection had five passes and five privilege skips. The 34-method byte run passed the skipped desktop Git check and all 33 C07 cases.
+- Silent cancellation took 4.093 seconds against a four-second assertion. Both subcases passed together in isolation in 3.794 seconds. Timing variability remains.
+- Eleven worker package errors involved long sandbox temporary paths. Repeating all 217 worker tests with normal Windows temporary storage yielded 199 passes and 18 skips.
+- Four of 32 fake-command guard simulations timed out at 30 seconds. The four cluster cases passed in isolation in 42.007 seconds total with unchanged limits. No live infrastructure was used.
+- Contract export, three read-only workflow permission checks and diff whitespace checks passed. Additional probes confirmed database-first lock acquisition during disconnect and ordered two-document PDFium rendering. These probes are outside the method totals.
+- [108 methods remain excluded](forensic-continuation.md#reconciliation-to-source). Two create commits and 106 need absent TUF tooling or Debian facilities. No installations, migrations, live model calls, remote checks or host changes. Native non-admin Windows ACLs, webview input and zoom, macOS PDF generation and export, POSIX timers and device qualification remain open. No release acceptance.
+
 [Batch 2 LF verification](forensic-batch-2.md#clean-lf-verification) covers 2,358 Python and 259 Node outcomes. The reconciled total is 2,542 passes and 75 skips. See the report for Windows link restrictions, timing failures, unchanged-limit retries and the separate 108 exclusions.
 
 [Batch 1 LF rerun](forensic-batch-1.md#clean-lf-verification-of-the-uncommitted-fixes) verified identical source and test patches in the workspace and disposable clone before and after execution. The reconciled 2,337 Python and 249 Node outcomes include 2,511 passes and 75 skips. The report separates restricted Windows fixture retries, worker staging errors and the 108 prior exclusions. The checkout and C07 checks passed with the fixes present.

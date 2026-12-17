@@ -1549,7 +1549,9 @@ class Coordinator:
         except Exception as exc:
             if thread is None or thread.ident is None:
                 try:
-                    self.hub.publish(db.fail_launch(self.conn, job_id, self.node_id))
+                    event = db.fail_launch(self.conn, job_id, self.node_id)
+                    if event is not None:
+                        self.hub.publish(event)
                 finally:
                     hold.__exit__(None, None, None)
                 raise LaunchError(receipt) from exc

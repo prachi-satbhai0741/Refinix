@@ -1,5 +1,18 @@
 # Batch 2 · Request and document fidelity
 
+## PR 99 review · 17 December 2026
+
+Combined clean LF verification covered 2,371 Python and 259 Node tests. After isolated retries, 2,555 passed, 75 skipped and zero failures or errors remained.
+
+The [verification ledger](forensic-verification.md#pr-99-review) records the combined follow-up on `c53f4ac`. Paths below are relative to `backend/coordinator/` unless specified.
+
+- `docflow.py:221,1009,1788` charges the wrapper, each page label and one cut marker in a single pass. Blank pages do not count as fragments. A skipped item without a filename gets a fallback. Only a valid exchange lost to budget triggers the history warning. See `test_approval_note.py:184,192,202`.
+- `xlsx.py:347` reports a sheet-limit omission only when positive. `test_execution4a.py:672` checks both sides of the boundary.
+- `pdfrender.py:296,320,570`, `ocr.py:548` and repository path `scripts/engine_parity.py:462` document and enforce generator ownership. The parity reader closes after one page and OCR closes even if transcription aborts. Full exhaustion runs the generator's finally block. Tests are in `test_pdfrender.py:144,595` and `test_ocr.py:573`.
+- Installed pypdfium2 5.12.1 flags PDFium as unsafe for simultaneous calls. The process-wide lock protects document open, count, native rendering, text access and close. Pages and bitmaps close before yield. Only detached encoded bytes go to OCR. A separate two-thread check against PDFium 152.0.7947.0 paused both documents after page one and returned ordered pages [1, 2] and [1, 2, 3]. This verifies interleaving on this build. Native crash resistance under sustained load remains unqualified.
+
+## Original batch record
+
 17 December 2026 · Windows · yug · uncommitted changes over f25cf50a4051331cf616731b3a836501fe6f19e7
 
 **2,542 passed, 75 skipped, zero outstanding failures or errors after retries.** This covers section 2 of the [remediation plan](forensic-plan.md). Native acceptance and release qualification remain open.

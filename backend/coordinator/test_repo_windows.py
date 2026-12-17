@@ -237,6 +237,22 @@ class TestReading(WindowsBase):
         opening.assert_called_once()
         self.assertEqual(opening.call_args.kwargs["access"], winfs.FILE_LIST_DIRECTORY)
 
+    def test_traverse_only_intermediate_directory_fails_closed(self):
+        opened = self.api.open
+
+        def deny_second(path, **kwargs):
+            if self.api.live:
+                self.assertEqual(kwargs["access"], winfs.FILE_LIST_DIRECTORY)
+                self.assertFalse(kwargs["share"] & FILE_SHARE_DELETE)
+                raise winfs.WindowsError_(winfs.ERROR_ACCESS_DENIED, "unreadable", "restricted")
+            return opened(path, **kwargs)
+
+        with patch.object(self.api, "open", side_effect=deny_second) as opening:
+            with self.assertRaises(repo.RepositoryError):
+                repo.read_text_file(self.project, "src/app.py")
+        self.assertEqual(opening.call_count, 2)
+        self.assertFalse(self.api.live)
+
     def test_every_open_uses_the_extended_path_form(self):
         repo.read_text_file(self.project, "src/app.py")
         self.assertTrue(self.api.opens)

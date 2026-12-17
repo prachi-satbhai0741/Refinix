@@ -719,6 +719,14 @@ class _SharedConnection(sqlite3.Connection):
     def execute(self, *args, **kwargs):
         return super().execute(*args, **kwargs)
 
+    @serialized
+    def executemany(self, *args, **kwargs):
+        return super().executemany(*args, **kwargs)
+
+    @serialized
+    def executescript(self, *args, **kwargs):
+        return super().executescript(*args, **kwargs)
+
 
 def connect(path: Path, *, owner=None,
             admitted: Admission | None = None) -> sqlite3.Connection:
@@ -1021,28 +1029,29 @@ def retry_cleanup(conn, attachment_root=None, artifact_root=None):
         rows = conn.execute("SELECT key,value FROM meta WHERE key GLOB 'cleanup:*'").fetchall()
     for key, value in rows:
         try:
-            kind, name = json.loads(value)
-            root = roots.get(kind)
-            if root is None or not isinstance(name, str) or Path(name).name != name:
-                continue
-            # Older records can have non-UUID basenames. Never accept paths
-            # or remove a file referenced by a surviving row.
-            if name in ("", ".", "..") or any(c in name for c in ":/\\\0"):
-                continue
-            if root.is_symlink() or getattr(root, "is_junction", lambda: False)():
-                continue
-            with LOCK:
-                if conn.execute(f"SELECT 1 FROM {kind} WHERE stored_name=?", (name,)).fetchone():
+            try:
+                item = json.loads(value)
+            except (ValueError, TypeError, RecursionError):
+                item = None
+            # Only the two storage tables are valid SQL identifiers. Discard
+            # corrupt receipts without using any part of them as a path.
+            if (isinstance(item, list) and len(item) == 2
+                    and all(isinstance(part, str) for part in item)
+                    and item[0] in roots and item[1] not in ("", ".", "..")
+                    and not any(c in item[1] for c in ":/\\\0")
+                    and Path(item[1]).name == item[1]):
+                kind, name = item
+                root = roots[kind]
+                if root is None or root.is_symlink() or getattr(root, "is_junction", lambda: False)():
                     continue
-            _unlink_stored(root, name)
-        except (OSError, ValueError, TypeError):
-            continue
-        try:
+                with LOCK:
+                    if conn.execute(f"SELECT 1 FROM {kind} WHERE stored_name=?", (name,)).fetchone():
+                        continue
+                _unlink_stored(root, name)
             with LOCK, conn:
-                conn.execute("DELETE FROM meta WHERE key=?", (key,))
-        except sqlite3.Error:
-            # The logical deletion already committed. Leave the receipt for
-            # the next sweep, which tolerates an already absent file.
+                conn.execute("DELETE FROM meta WHERE key=? AND value=?", (key, value))
+        except (OSError, sqlite3.Error):
+            # Retry transient failures, including a lost acknowledgement.
             continue
 
 
@@ -1087,7 +1096,9 @@ def delete_chat(conn, chat_id: str, attachment_root: Path | None = None,
 
 def _match_span(text, folded):
     """Map folded offsets back to original characters (e.g. ß → ss)."""
-    at = text.casefold().index(folded)
+    at = text.casefold().find(folded)
+    if not folded or at < 0:
+        return 0, 0
     offset = 0
     start = None
     for index, char in enumerate(text):
@@ -2331,7 +2342,7 @@ def finish_write(conn, operation_id, state, detail=None, *, update_proposal=True
     with conn:
         op = conn.execute("SELECT * FROM write_operations WHERE operation_id=?",
                           (operation_id,)).fetchone()
-        if op["finished_at"] is not None:
+        if op is None or op["finished_at"] is not None:
             return
         _set_operation_state(conn, operation_id, state, detail)
         if update_proposal:
@@ -2969,9 +2980,13 @@ def accept_reply(conn, *, node_id, draft_id, draft_text, **job):
 @serialized
 def fail_launch(conn, job_id, node_id):
     with conn:
+        job = conn.execute("SELECT state FROM jobs WHERE job_id=?", (job_id,)).fetchone()
+        if job is None or job["state"] in v1.TERMINAL_JOB_STATES:
+            return None
         _set_job_state(conn, job_id, "failed")
         return _append_event(conn, job_id=job_id, attempt_id=None, node_id=node_id,
-                             data={"kind": "job.state", "previous": "created", "current": "failed"})
+                             data={"kind": "job.state", "previous": job["state"],
+                                   "current": "failed"})
 
 
 @serialized

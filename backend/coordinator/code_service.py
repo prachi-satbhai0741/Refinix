@@ -296,7 +296,8 @@ class CodeService:
         """
         if not isinstance(discard_undo, bool):
             raise CodeError("bad_confirmation", "The Undo confirmation was invalid.")
-        with self._lock:
+        # Disconnect holds both locks. Always take the DB lock first.
+        with db.LOCK, self._lock:
             if repo_id in self._cancels or repo_id in self._mutating:
                 raise CodeError(
                     "busy",
@@ -505,10 +506,10 @@ class CodeService:
     def cancel(self, repo_id: str) -> bool:
         with self._lock:
             event = self._cancels.get(repo_id)
-        if event is None:
-            return False
-        event.set()
-        return True
+            if event is None:
+                return False
+            event.set()
+            return True
 
     def _begin_mutation(self, repo_id: str) -> None:
         with self._lock:
@@ -726,8 +727,6 @@ class CodeService:
                         attempt_id=attempt_id,
                         stage="repair_generation")
                     parsed = codeflow.parse_proposal(retry, selection)
-                if cancel.is_set():
-                    raise CodeError("cancelled", "The proposal was stopped.", 409)
         except codeflow.PackageError as exc:
             self._fail_code_job(job_id, attempt_id, exc.code, str(exc))
             db.record_audit(self.conn, workspace_id=self.workspace_id, repo_id=repo_id,
@@ -757,6 +756,11 @@ class CodeService:
         except Exception as exc:
             self._fail_code_job(job_id, attempt_id, "internal_error", str(exc))
             raise
+        else:
+            if not route.remote and cancel.is_set():
+                message = "The proposal was stopped."
+                self._fail_code_job(job_id, attempt_id, "cancelled", message)
+                raise CodeError("cancelled", message, 409)
         finally:
             self.c.ledger.release(f"code-{repo_id}")
             self._forget_cancel(cancel)
@@ -1313,7 +1317,16 @@ class CodeService:
             with self._lock:
                 if self._cancels.get(repo_id) is cancel:
                     self._cancels.pop(repo_id)
-        ok = not cancel.is_set() and sandbox_local.passed(report)
+        if cancel.is_set():
+            db.set_job_state(self.conn, job_id, "cancelled")
+            db.record_audit(self.conn, workspace_id=self.workspace_id, repo_id=repo_id,
+                            action="sandbox.validate", outcome="cancelled",
+                            conversation_id=conversation_id,
+                            detail={"proposal_id": proposal["proposal_id"], "job_id": job_id})
+            return {"job_id": job_id, "proposal_id": proposal["proposal_id"],
+                    "job_state": "cancelled", "observed": bool(report.get("ran")),
+                    "passed": False, "detail": "Validation was cancelled."}
+        ok = sandbox_local.passed(report)
         observed = bool(report.get("ran"))
         binding = self._local_binding(proposal)
         result = {"observed": observed, "job_state": "succeeded" if ok else "failed",
@@ -1338,9 +1351,8 @@ class CodeService:
             f"{report.get('refused')} check failed" if report.get("refused")
             else f"exit status {report.get('exit_status')}, "
                  f"{report.get('tests_run') or 0} test(s) ran"))
-        db.set_job_state(self.conn, job_id, "cancelled" if cancel.is_set() else
-                         "validating" if observed else "failed")
-        if observed and not cancel.is_set():
+        db.set_job_state(self.conn, job_id, "validating" if observed else "failed")
+        if observed:
             db.set_job_state(self.conn, job_id, "completed")
         record = db.record_validation(
             self.conn, workspace_id=self.workspace_id, proposal_id=proposal["proposal_id"],
@@ -1356,6 +1368,7 @@ class CodeService:
                                 "refused": report.get("refused")})
         return record
 
+    @db.serialized
     def _fail_code_job(self, job_id: str | None, attempt_id: str | None,
                        code: str, message: str) -> None:
         """Close any local lifecycle opened before proposal parsing failed."""
