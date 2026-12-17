@@ -18,7 +18,11 @@ import { renderMarkdown } from '/markdown.js';
 const $ = (id) => document.getElementById(id);
 const api = (p, o) => fetch(p, o).then(async (r) => {
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+  if (!r.ok) {
+    const error = new Error(body.error || 'HTTP ' + r.status);
+    error.response = body;
+    throw error;
+  }
   return body;
 });
 
@@ -154,7 +158,11 @@ async function replayEvents() {
   replaying = id;
   try {
     const detail = await api(`/v1/job?job_id=${id}`);
-    if (activeJob === id) for (const ev of detail.events) onEvent(ev);
+    if (activeJob === id) {
+      connectionLost = false;
+      for (const ev of detail.events) onEvent(ev);
+      setJobChip(jobState);
+    }
   } catch (e) { console.error('event replay unavailable:', e.message); }
   finally { if (replaying === id) replaying = null; }
 }
@@ -212,18 +220,8 @@ function turn(role, text, attachments, plain, host, skill, artifacts) {
     article.append(list);
     const note = document.createElement('p');
     note.className = 'lbl';
-    // What actually happened to these files, per request. Ordinary Chat now
-    // reads the files sent with that one request, and nothing else.
-    const capability = skill && capabilities.find((c) => c.id === skill);
-    note.textContent = attachments.some(record => record.reused)
-      ? 'Reused by explicit selection from this conversation for this request.'
-      : capability
-      ? `Read by ${capability.name} for this request.`
-      : (attachments.length === 1
-        ? 'Read for this request, on this computer. Earlier files are not '
-          + 'read again.'
-        : 'Read for this request, on this computer. Earlier files are not '
-          + 'read again.');
+    note.textContent = 'Attached to this request. '
+      + (attachments.some(record => record.reused) ? 'Earlier files were explicitly selected.' : '');
     article.append(note);
   }
   if (role === 'assistant' && artifacts && artifacts.length) {
@@ -485,12 +483,16 @@ function renderContextMeter() {
   $('context-figure').textContent =
     `Context ≈ ${shortTokens(contextState.used_tokens)}`
     + ` / ${shortTokens(contextState.budget_tokens)}`;
-  meter.dataset.level = contextState.level;
+  if (contextState.scope === 'unknown')
+    $('context-figure').textContent = 'Text estimate · fit unknown';
+  meter.dataset.level = contextState.scope === 'unknown' ? 'unknown' : contextState.level;
   meter.setAttribute('aria-label', contextSentence(contextState));
   meter.title = contextSentence(contextState);
 }
 
 function contextSentence(state) {
+  if (state.scope === 'unknown')
+    return 'Text estimate only. The final model, files or skill may change how much fits.';
   if (!state.newest_fits) {
     return 'This message is too long to send on its own. Shorten it, or split '
       + 'it into two messages.';
@@ -509,15 +511,22 @@ function contextSentence(state) {
     + 'used. This is an estimate, not an exact count.';
 }
 
+let contextGeneration = 0;
 async function refreshContext() {
+  const generation = ++contextGeneration;
+  const slot = currentSlot();
   const input = $('input');
   if (!$('context-meter')) return;
   try {
-    contextState = await api('/v1/context', {
+    const result = await api('/v1/context', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, draft: input ? input.value : '' }),
+      body: JSON.stringify({ chat_id: chatId, draft: input ? input.value : '',
+        augmented: !!(selectedSkill() || reusedByChat.get(slot)?.length || !stagedRevision) }),
     });
+    if (generation !== contextGeneration || slot !== currentSlot()) return;
+    contextState = result;
   } catch (err) {
+    if (generation !== contextGeneration || slot !== currentSlot()) return;
     contextState = null;
   }
   renderContextMeter();
@@ -666,6 +675,7 @@ function chooseSkill(id) {
   else skillByChat.set(currentSlot(), skill);
   renderSkill();
   renderModelPill();
+  refreshContextSoon();
   const input = $('input');
   if (input) input.focus();
 }
@@ -1187,16 +1197,51 @@ function appendModelChoiceParts(button, selected, name, tag) {
 
 /* ---- attachments ------------------------------------------------------ */
 
+let slotGeneration = 0;
+let stagedRevision = null;
+let stagedSlot = null;
+const busySlots = new Set();
+
 async function loadStaged() {
   const slot = currentSlot();
-  try {
-    const { attachments } = await api(`/v1/attachments?chat_id=${encodeURIComponent(slot)}`);
-    if (currentSlot() !== slot) return;
-    staged = attachments;
-  } catch (err) {
+  const generation = ++slotGeneration;
+  const current = () => generation === slotGeneration && currentSlot() === slot;
+  stagedRevision = null;
+  if (stagedSlot !== slot) {
     staged = [];
+    stagedSlot = slot;
+    renderStaged();
   }
-  renderStaged();
+  try {
+    const result = await api('/v1/attachments?chat_id=' + encodeURIComponent(slot));
+    if (!current()) return;
+    if (result.slot !== slot || !result.revision || !Array.isArray(result.attachments))
+      throw new Error('The file list is incomplete.');
+    staged = result.attachments;
+    stagedRevision = result.revision;
+    renderStaged();
+    refreshContextSoon();
+  } catch (err) {
+    if (current()) notice('Selected files could not be confirmed. Refresh before sending.',
+                          'warn', err.message);
+  }
+}
+
+async function changeSelection(operation) {
+  const slot = currentSlot();
+  if (busySlots.has(slot) || sending) {
+    notice('Wait for the current request or file selection to finish.', 'warn');
+    return;
+  }
+  busySlots.add(slot);
+  ++slotGeneration;
+  stagedRevision = null;
+  try {
+    await operation(slot);
+  } finally {
+    busySlots.delete(slot);
+    if (currentSlot() === slot) await loadStaged();
+  }
 }
 
 function attachmentRow(record, onRemove) {
@@ -1209,6 +1254,11 @@ function attachmentRow(record, onRemove) {
   const meta = document.createElement('span');
   meta.className = 'a-meta';
   meta.textContent = bytes(record.byte_size);
+  if (!onRemove && typeof record.extracted === 'boolean') {
+    meta.textContent += record.extracted ? ' · extraction recorded' : ' · extraction unknown';
+    if (record.extraction_notes?.length)
+      meta.textContent += ' · ' + record.extraction_notes.join(' ');
+  }
   li.append(name, meta);
   if (onRemove) {
     const remove = document.createElement('button');
@@ -1233,7 +1283,10 @@ function artifactRow(artifact) {
   const meta = document.createElement('span');
   meta.className = 'a-meta';
   meta.textContent = `${bytes(artifact.byte_size)} · `
-    + `${artifact.validation.paragraphs} paragraphs`
+    + (artifact.validation.pages ? artifact.validation.pages + ' page(s)'
+      : artifact.validation.paragraphs + ' paragraphs')
+    + (!artifact.validation.prompt_scope && ['general_document', APPROVAL_NOTE_WORKFLOW].includes(artifact.workflow)
+      ? ' · input scope unknown' : '')
     + (artifact.state === 'exported' ? ' · saved' : '');
   const save = document.createElement('button');
   save.type = 'button';
@@ -1261,8 +1314,7 @@ async function exportArtifact(artifact) {
   const yes = await confirmDialog(
     `Save ${artifact.filename} outside Refinix?`,
     'The file leaves the folder Refinix manages and is no longer tracked by it. '
-    + 'Refinix drafted it from the documents you attached; check it before it '
-    + 'is used.', 'Save a copy');
+    + 'Check the document and its input limitations before using it.', 'Save a copy');
   if (!yes) {
     await api('/v1/code/decision', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1317,6 +1369,7 @@ function chooseReuse(record) {
     reusedByChat.set(slot, [...chosen, record]);
   reuseRevisionByChat.set(slot, (reuseRevisionByChat.get(slot) || 0) + 1);
   renderStaged();
+  refreshContextSoon();
 }
 
 function removeReused(record) {
@@ -1325,9 +1378,14 @@ function removeReused(record) {
     .filter(a => a.attachment_id !== record.attachment_id));
   reuseRevisionByChat.set(slot, (reuseRevisionByChat.get(slot) || 0) + 1);
   renderStaged();
+  refreshContextSoon();
 }
 
-async function removeStaged(record) {
+function removeStaged(record) {
+  return changeSelection(() => removeUpload(record));
+}
+
+async function removeUpload(record) {
   try {
     const removal = await api('/v1/attachment/delete', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1340,17 +1398,23 @@ async function removeStaged(record) {
     notice('That file could not be removed.', 'error', err.message);
     return;
   }
-  staged = staged.filter((a) => a.attachment_id !== record.attachment_id);
-  renderStaged();
+
 }
 
 /* One intake path for both the native picker and the browser file input: the
  * bytes go to the coordinator, which bounds the size, checks the type and
  * chooses the stored name. No filesystem path is ever sent from this page. */
-async function stageFiles(files) {
-  const slot = currentSlot();
+function stageFiles(files) {
+  return changeSelection(slot => uploadFiles(Array.from(files), slot));
+}
+
+async function uploadFiles(files, slot) {
   const rejected = [];
-  for (const file of Array.from(files).slice(0, 10)) {
+  for (const [index, file] of files.entries()) {
+    if (index >= 10) {
+      rejected.push(file.name + ' — selection limit exceeded');
+      continue;
+    }
     try {
       const data = await new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -1358,11 +1422,10 @@ async function stageFiles(files) {
         reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
         reader.readAsDataURL(file);
       });
-      const body = await api('/v1/attachments', {
+      await api('/v1/attachments', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chat_id: slot, filename: file.name, data }),
       });
-      if (currentSlot() === slot) staged.push(body.attachment);
     } catch (err) {
       rejected.push(`${file.name}: ${err.message}`);
     }
@@ -1374,13 +1437,18 @@ async function stageFiles(files) {
   }
 }
 
-/* The native picker returns records the shell already stored, so this only
- * merges them into the list the composer is showing. */
-async function stageFromNative() {
+/* The shell owns intake. Reload the original slot after the picker returns. */
+function stageFromNative() {
+  return changeSelection(pickNativeFiles);
+}
+
+async function pickNativeFiles(slot) {
   try {
-    const result = await window.pywebview.api.choose_files();
-    for (const record of result.accepted || []) staged.push(record);
-    renderStaged();
+    const result = await window.pywebview.api.choose_files(slot);
+    if (result.slot && result.slot !== slot) {
+      notice('The chosen files belong to a different conversation. Check that draft.', 'warn');
+      if (result.slot === currentSlot()) await loadStaged();
+    }
     for (const bad of result.rejected || []) {
       notice(`${bad.filename || 'That file'} was not attached.`, 'warn', bad.reason);
     }
@@ -1723,7 +1791,12 @@ function chatRow(chat, snippet) {
   return row;
 }
 
+let listGeneration = 0;
+let activeSearch = '';
+
 async function runSearch(term) {
+  activeSearch = term;
+  const generation = ++listGeneration;
   const state = $('search-state');
   const list = $('chat-list');
   if (!term.trim()) { state.hidden = true; loadChats(); return; }
@@ -1731,6 +1804,7 @@ async function runSearch(term) {
   state.textContent = 'Searching…';
   try {
     const { results } = await api(`/v1/search?q=${encodeURIComponent(term)}`);
+    if (generation !== listGeneration) return;
     if (!results.length) {
       state.textContent = `No conversations match “${term}”.`;
       list.replaceChildren();
@@ -1744,13 +1818,23 @@ async function runSearch(term) {
         r.field === 'title' ? null : `${r.field}: ${r.snippet}`));
     }
   } catch (err) {
+    if (generation !== listGeneration) return;
     state.textContent = `Search failed: ${err.message}`;
     list.replaceChildren();
   }
 }
 
 async function loadChats() {
-  const { chats } = await api('/v1/chats');
+  if (activeSearch.trim()) return runSearch(activeSearch);
+  const generation = ++listGeneration;
+  let chats;
+  try {
+    ({ chats } = await api('/v1/chats'));
+  } catch (err) {
+    if (generation === listGeneration) notice('Could not refresh conversations.', 'warn', err.message);
+    return;
+  }
+  if (generation !== listGeneration) return;
   const list = $('chat-list');
   list.replaceChildren();
   for (const c of chats) list.append(chatRow(c));
@@ -1799,17 +1883,8 @@ function buildThread(messages) {
 
 async function openChat(id) {
   const generation = ++openGeneration;
-  const current = () => openGeneration === generation && chatId === id;
+  const current = () => openGeneration === generation;
   const switched = chatId !== id;
-  if (switched) {
-    saveDraftSoon(true);                  // capture and flush the old chat first
-    chatId = id;
-    availableSources = [];
-    publishSlot();
-    loadDraft(id);
-    loadStaged();
-    renderSkill();
-  }
   let messages;
   try {
     ({ messages } = await api(`/v1/messages?chat_id=${id}`));
@@ -1821,7 +1896,7 @@ async function openChat(id) {
   }
   if (!current()) return;
 
-  availableSources = [...new Map(messages.flatMap(message =>
+  const nextSources = [...new Map(messages.flatMap(message =>
     message.role === 'user' ? (message.attachments || []) : [])
     .map(source => [source.attachment_id, source])).values()];
 
@@ -1833,7 +1908,15 @@ async function openChat(id) {
     return;
   }
   if (!current()) return;
-  // The only step that touches the live thread, and it cannot throw.
+  if (switched) {
+    saveDraftSoon(true);
+    chatId = id;
+    publishSlot();
+    loadDraft(id);
+    loadStaged();
+    renderSkill();
+  }
+  availableSources = nextSources;
   activeJob = null;
   streamBox = null;
   lastSequence = 0;
@@ -1895,6 +1978,13 @@ async function openChat(id) {
 async function send(text, { draftText = null } = {}) {
   const sourceId = chatId, version = draftVersion;
   const sourceSlot = currentSlot();
+  if (busySlots.has(sourceSlot)) throw new Error('Wait for the file selection to finish.');
+  if (!stagedRevision || stagedSlot !== sourceSlot) {
+    await loadStaged();
+    throw new Error('Review the refreshed file selection before sending.');
+  }
+  const revision = stagedRevision;
+  const selected = staged.map(file => file.attachment_id);
   const skill = selectedSkill();
   const skillRevision = skillRevisionByChat.get(sourceSlot) || 0;
   const sentFormat = outputFormat, sentWorkflow = docWorkflow;
@@ -1909,10 +1999,11 @@ async function send(text, { draftText = null } = {}) {
     });
     targetId = chat_id;
   }
-  const { job_id } = await api('/v1/messages', {
+  const receipt = await api('/v1/messages', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ chat_id: targetId, text,
-      draft_id: sourceId || NEW_CHAT_DRAFT, draft_text: draftText ?? text,
+      draft_id: sourceSlot, draft_text: draftText ?? text,
+      attachment_ids: selected, slot_revision: revision,
       // The chosen skill is submitted with the request and stored on the job.
       // It is not left as state only this page knows about. The document
       // choices travel the same way, and only when they apply.
@@ -1920,14 +2011,32 @@ async function send(text, { draftText = null } = {}) {
       output_format: skill?.id === 'write-document' ? sentFormat : undefined,
       doc_workflow: skill?.id === 'write-document' ? sentWorkflow : undefined,
       reuse_source_ids: reused.map(source => source.attachment_id) }),
+  }).catch(async err => {
+    if (err.response?.state === 'failed' && err.response.message_id) return err.response;
+    if (currentSlot() === sourceSlot) loadStaged();
+    throw err;
   });
+  if (!receipt.job_id || !receipt.message_id || receipt.chat_id !== targetId
+      || receipt.slot !== sourceSlot || receipt.slot_revision !== revision
+      || JSON.stringify(receipt.attachment_ids) !== JSON.stringify(selected)
+      || JSON.stringify(receipt.reuse_source_ids) !== JSON.stringify(reused.map(f => f.attachment_id))) {
+    if (currentSlot() === sourceSlot) loadStaged();
+    throw new Error('Request status unknown. Check saved messages before retrying.');
+  }
+  if (receipt.state === 'failed') notice('Request saved. The reply could not start.', 'error');
+  if (currentSlot() === sourceSlot) {
+    ++slotGeneration;
+    stagedRevision = null;
+    staged = staged.filter(f => !receipt.attachment_ids.includes(f.attachment_id));
+  }
   if ((skillRevisionByChat.get(sourceSlot) || 0) === skillRevision) {
     skillByChat.delete(sourceSlot);
     if (currentSlot() === sourceSlot) { renderSkill(); renderModelPill(); }
   }
   if ((reuseRevisionByChat.get(sourceSlot) || 0) === reuseRevision)
     reusedByChat.delete(sourceSlot);
-  if (chatId !== sourceId || (sourceId === null && draftVersion !== version)) {
+  if (chatId !== sourceId || (sourceId === null && (draftVersion !== version || staged.length))) {
+    if (currentSlot() === sourceSlot) loadStaged();
     loadChats();
     return;
   }
@@ -1946,18 +2055,18 @@ async function send(text, { draftText = null } = {}) {
   }
   // The selection was made against the draft slot and is bound to the request
   // the coordinator just accepted; move any local record with it.
-  const sentFiles = staged.length;
-  staged = [];
+  const sentFiles = receipt.attachment_ids.length;
   renderStaged();
   chatId = targetId;
   publishSlot();
+  loadStaged();
   renderSkill();
   renderModelPill();
   // Read persisted messages/output after acceptance; generation may already
   // have emitted events before the POST response reached this browser.
   await openChat(chatId);
   refreshContext();
-  if (sentFiles) {
+  if (sentFiles && chatId === targetId && !receipt.error) {
     notice(`${sentFiles} file${sentFiles === 1 ? '' : 's'} went with your request.`,
            skill ? 'ok' : 'warn',
            skill
@@ -1968,6 +2077,7 @@ async function send(text, { draftText = null } = {}) {
 }
 
 function newChat() {
+  ++openGeneration;
   saveDraftSoon(true);
   chatId = null; activeJob = null;
   streamBox = null; jobState = null; lastSequence = 0;
@@ -4531,25 +4641,35 @@ async function updateStep(path, poll) {
 
 /* Ubuntu .deb: the administrator-password admission on its own. A dismissed
    prompt leaves the download as it was: downloaded, not prepared. */
+async function waitForPreparation(limit) {
+  let warned = false;
+  for (let i = 0; i < limit; i++) {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    try {
+      const status = await loadStatus();
+      const install = status?.updates?.install;
+      if (install?.state && install.state !== 'preparing') return status.updates;
+    } catch (err) {
+      if (!warned) notice('Preparation status unknown. Checking again.', 'warn', err.message);
+      warned = true;
+    }
+  }
+  throw new Error('Check update status before trying again.');
+}
+
 async function prepareUpdate() {
   if (updateBusy) return;
   setUpdateBusy('preparing');
   try {
     await postJson('/v1/updates/prepare', {});
-    let u = {};
-    for (let i = 0; i < 1200; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      const s = await loadStatus();
-      u = (s && s.updates) || {};
-      if (u.install && u.install.state !== 'preparing') break;
-    }
+    const u = await waitForPreparation(1200);
     if (!u.install || u.install.state !== 'ready') {
       notice('The update was not prepared.', 'error',
              ((u.install && u.install.error) || 'It was not verified.')
              + ' It stays downloaded; nothing was installed.');
     }
   } catch (err) {
-    notice('The update was not prepared.', 'error', err.message);
+    notice('Preparation status unknown. Check for changes before retrying.', 'warn', err.message);
   } finally {
     await loadStatus().catch(() => {});
     setUpdateBusy('');
@@ -4566,12 +4686,7 @@ async function installAndRestart() {
   try {
     if (!u.install || u.install.state !== 'ready') {
       await postJson('/v1/updates/prepare', {});
-      for (let i = 0; i < 600; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        const s = await loadStatus();
-        u = (s && s.updates) || {};
-        if (u.install && u.install.state !== 'preparing') break;
-      }
+      u = await waitForPreparation(600);
       if (!u.install || u.install.state !== 'ready') {
         notice('The update could not be prepared.', 'error',
                ((u.install && u.install.error) || 'It was not verified.') + ' Nothing was changed.');
@@ -4584,7 +4699,7 @@ async function installAndRestart() {
     if (closing) return;                              // the window is closing
     if (result && result.error) notice('The update was not installed.', 'error', result.error);
   } catch (err) {
-    notice('The update was not installed.', 'error', err.message);
+    notice('Installation status unknown. Check for changes before retrying.', 'warn', err.message);
   } finally {
     if (!closing) {
       await loadStatus().catch(() => {});
@@ -5609,8 +5724,26 @@ function renderAdvanced(s, jobs) {
   if (stamp) stamp.textContent = 'read at ' + new Date().toTimeString().slice(0, 8);
 }
 
+let statusGeneration = 0;
 async function loadStatus() {
-  const s = await api('/v1/status');
+  const generation = ++statusGeneration;
+  const settings = $('c-computer-facts');
+  let s, jobs, worker = null;
+  try {
+    s = await api('/v1/status');
+    if (generation !== statusGeneration) return null;
+    if (settings) {
+      ({ jobs } = await api('/v1/jobs'));
+      if (generation !== statusGeneration) return null;
+      if (s.features?.mesh) worker = await api('/v1/worker');
+      if (generation !== statusGeneration) return null;
+    }
+  } catch (err) {
+    if (generation !== statusGeneration) return null;
+    const stamp = $('refreshed');
+    if (stamp) stamp.textContent = 'Refresh failed — displayed information may be stale';
+    throw err;
+  }
   lastStatus = s;
   capabilities = s.capabilities || capabilities;
   if (Array.isArray(s.models)) {
@@ -5628,17 +5761,7 @@ async function loadStatus() {
     // Chat's Details rail carries the same "not observed" list.
     kv($('kv-unavailable'), Object.entries(s.unavailable).map(([k, v]) => [k, null, v]));
   }
-  if (!$('c-computer-facts')) return s;
-  const { jobs } = await api('/v1/jobs');
-  // The deferred mesh must not contact saved peers during standalone work.
-  let worker = null;
-  if (s.features?.mesh) {
-    try {
-      worker = await api('/v1/worker');
-    } catch (error) {
-      worker = null;
-    }
-  }
+  if (!settings) return s;
   renderOverview(s);
   renderComputerCard(s);
   renderEngineCard(s);
@@ -5735,17 +5858,20 @@ function wireComposer() {
 
 function connect() {
   const es = new EventSource('/v1/events');
-  es.onopen = () => replayEvents();
+  es.onopen = async () => {
+    const id = activeJob;
+    if (!id) connectionLost = false;
+    await replayEvents();
+    if (activeJob === id && !connectionLost) setJobChip(jobState);
+  };
   es.onmessage = (m) => { try { onEvent(JSON.parse(m.data)); } catch (_) {} };
   es.onerror = () => {
-    // The browser reconnects on its own; say so rather than showing a wrong state.
-    const chip = $('job-chip');
-    if (chip && !['running'].includes(jobState)) {
-      chip.classList.add('chip-unknown');
-    }
+    connectionLost = true;
+    setJobChip('connection_lost_status_unknown');
   };
 }
 
+let connectionLost = false;
 let sending = false;
 
 /* ---- theme, the surface menu and the conversation search ------------- *
@@ -5961,6 +6087,8 @@ window.addEventListener('DOMContentLoaded', () => {
   const search = $('chat-search');
   if (search) {
     search.addEventListener('input', () => {
+      ++listGeneration;
+      activeSearch = search.value;
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => runSearch(search.value), 220);
     });
@@ -6037,7 +6165,7 @@ window.addEventListener('DOMContentLoaded', () => {
       try {
         await send(text, { draftText: input.value });
       } catch (err) {
-        notice('Could not send that request.', 'error', err.message);
+        notice(err.response ? 'Request refused.' : 'Send status unknown. Check saved messages before retrying.', 'error', err.message);
       } finally {
         sending = false;
         refreshSend();
@@ -6211,17 +6339,23 @@ function renderExplorer() {
   }
 }
 
+let restoreFolderFocus = null;
 function paintNodes(nodes, host, depth, repoId, open) {
   for (const node of nodes) {
     if (node.kind === 'folder') {
       const expanded = open.has(node.path);
-      host.append(treeRow({
+      const folder = treeRow({
         kind: 'folder', name: node.name, depth, expanded,
-        onClick: () => {
+        onClick: event => {
           if (expanded) open.delete(node.path); else open.add(node.path);
+          restoreFolderFocus = event?.detail === 0 ? { repoId, path: node.path } : null;
           renderExplorer();
+          restoreFolderFocus = null;
         },
-      }));
+      });
+      host.append(folder);
+      if (restoreFolderFocus?.repoId === repoId && restoreFolderFocus.path === node.path)
+        queueMicrotask(() => { if (folder.isConnected) folder.focus(); });
       if (expanded) {
         const group = document.createElement('div');
         group.className = 'tree-children';

@@ -1,5 +1,7 @@
 # Independent findings and follow-up experiments
 
+[Batch 2](forensic-batch-2.md) records the NC02, NC04, NC07 and NC08 fixes and verification, including the 50 and 500 turn query comparison.
+
 [Batch 1](forensic-batch-1.md) records the local NC01, NC03 and NC05 corrections, fault-injection results and remaining verification. The original reproductions below are preserved.
 
 The table records discoveries at cc5de37. [Batch 0](forensic-batch-0.md) corrected NT01–05 locally. Its results supersede the earlier fixture, Windows cleanup and separator outcomes. Both byte checks failed in the original workspace and passed in the [clean LF checkout](forensic-batch-0.md#clean-lf-verification) at ff9408f.

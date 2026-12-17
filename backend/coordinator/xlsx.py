@@ -197,7 +197,7 @@ def _shared_strings(archive, filename: str) -> list[str]:
         # `t` elements anywhere under `si` — a run-formatted string splits its
         # text across several of them.
         text = "".join(node.text or "" for node in item.iter(f"{MAIN}t"))
-        strings.append(text[:MAX_CELL_CHARS])
+        strings.append(text[:MAX_CELL_CHARS + 1])  # retain an overflow sentinel
         if len(strings) > MAX_SHARED_STRINGS:
             raise SheetError("too_much_text",
                              f"{filename} holds more text than Refinix reads.")
@@ -226,11 +226,12 @@ def _cell_value(cell, strings: list[str]) -> str:
     raw = (value.text or "") if value is not None else ""
     if kind == "s":
         try:
-            return strings[int(raw)]
+            index = int(raw)
+            if index < 0:
+                raise IndexError
+            return strings[index]
         except (ValueError, IndexError):
-            # A shared-string index that does not resolve is reported empty
-            # rather than guessed at.
-            return ""
+            raise SheetError("malformed", "A shared string reference is invalid.") from None
     if kind == "b":
         return {"0": "FALSE", "1": "TRUE"}.get(raw.strip(), raw)
     return raw
@@ -294,7 +295,9 @@ def read(data: bytes, filename: str) -> dict:
         sheets: list[dict] = []
         if declared is None:
             raise SheetError("malformed", f"{filename} declares no worksheets.")
-        for element in declared.findall(f"{MAIN}sheet"):
+        declarations = declared.findall(f"{MAIN}sheet")
+        omitted = max(0, len(declarations) - MAX_SHEETS)
+        for element in declarations:
             if len(sheets) >= MAX_SHEETS:
                 break
             name = element.get("name") or f"Sheet{len(sheets) + 1}"
@@ -340,9 +343,10 @@ def read(data: bytes, filename: str) -> dict:
     if not results:
         raise SheetError(
             "empty",
-            f"{filename} has no readable worksheet."
+            f"{filename} has no readable worksheet. {omitted} omitted by the sheet limit."
             + (f" Skipped: {', '.join(skipped)}." if skipped else ""))
-    return {"sheets": results, "skipped": skipped}
+    return {"sheets": results, "skipped": skipped,
+            "declared": len(declarations), "omitted": omitted}
 
 
 def _sheet_cells(sheet_root, sheet_name: str, strings: list[str],
@@ -365,8 +369,12 @@ def _sheet_cells(sheet_root, sheet_name: str, strings: list[str],
             formula = None
             if formula_node is not None:
                 # The formula text as written. Never evaluated.
-                formula = (formula_node.text or "")[:MAX_CELL_CHARS] or None
-            value = _cell_value(cell, strings)[:MAX_CELL_CHARS]
+                formula = formula_node.text or "[formula text unavailable]"
+            value = _cell_value(cell, strings)
+            if max(len(value), len(formula or "")) > MAX_CELL_CHARS:
+                raise SheetError("too_much_text",
+                                 f"{filename}: {sheet_name}!{reference} exceeds "
+                                 f"{MAX_CELL_CHARS} characters. No cell text was shortened.")
             if not value and formula is None:
                 continue
             cells.append(Cell(sheet=sheet_name, reference=reference,

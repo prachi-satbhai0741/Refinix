@@ -1,5 +1,7 @@
 # Continuation · cross-component findings and execution evidence
 
+[Batch 2](forensic-batch-2.md) adds the NC08 regression for a delayed Settings jobs response. The original interleaving below describes the earlier implementation.
+
 Same baseline cc5de37, Windows Python 3.13.2 and Node 22.17.1. This chapter supersedes the outstanding website, fixture, automation, provenance and support-tool entries of the original inventory. Earlier [architectural traces](forensic-architecture.md) and [matrix](forensic-matrix.md) still apply. Each new item below has no prior severity. All five are CONFIRMED with high confidence in the stated mechanism. Where runtime effects are unobserved they are called out separately.
 
 ## NC08 · P2 · Older Settings refresh repaints newer facts

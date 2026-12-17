@@ -1516,7 +1516,7 @@ class Coordinator:
     def submit(self, chat_id: str, text: str, draft_id: str | None = None,
                skill_id: str | None = None, output_format: str | None = None,
                doc_workflow: str | None = None, reuse_source_ids=None, *,
-               draft_text=None, return_receipt=False) -> str | dict:
+               draft_text=None, return_receipt=False, attachment_ids=None, slot_revision=None) -> str | dict:
         # Cover admission and the scheduling gap as well as the runner.
         hold = self.writers.hold("a running reply")
         hold.__enter__()
@@ -1529,7 +1529,7 @@ class Coordinator:
                 raise RequestError(pdfgen.probe()["detail"], 409)
             receipt, event = self._accept_reply(
                 chat_id, text, draft_id, skill_id, output_format, doc_workflow,
-                reuse_source_ids, draft_text, capabilities)
+                reuse_source_ids, draft_text, capabilities, attachment_ids, slot_revision)
         except BaseException:
             hold.__exit__(None, None, None)
             raise
@@ -1558,7 +1558,7 @@ class Coordinator:
 
     @db.serialized
     def _accept_reply(self, chat_id, text, draft_id, skill_id, output_format,
-                      doc_workflow, reuse_source_ids, draft_text, capabilities):
+                      doc_workflow, reuse_source_ids, draft_text, capabilities, attachment_ids, slot_revision):
         """Persist the job before any work starts, so a crash leaves a record."""
         if not self.conn.execute("SELECT 1 FROM chats WHERE chat_id=? AND workspace_id=?",
                                  (chat_id, self.workspace_id)).fetchone():
@@ -1571,6 +1571,14 @@ class Coordinator:
                 or any(not isinstance(i, str) or len(i) != 36 for i in reuse_source_ids)
                 or len(set(reuse_source_ids)) != len(reuse_source_ids)):
             raise RequestError("invalid earlier source selection")
+        slot = draft_id or chat_id
+        selection = db.draft_selection(self.conn, slot)
+        expected = [f["attachment_id"] for f in selection["attachments"]]
+        # HTTP callers identify the selection. Internal callers may snapshot here.
+        if attachment_ids is not None and (
+                attachment_ids != expected or
+                (slot_revision != selection["revision"] and (expected or slot_revision is not None))):
+            raise RequestError("The selected files changed. Review them before sending.", 409)
         conversion_request = (
             skill_id == docflow.WRITE_SKILL
             and not reuse_source_ids
@@ -1627,11 +1635,14 @@ class Coordinator:
         if reuse_source_ids and len(reuse_source_ids) + len(db.list_attachments(
                 self.conn, chat_id=draft_id or chat_id)) > docflow.MAX_SOURCES:
             raise RequestError(f"Select at most {docflow.MAX_SOURCES} sources per request")
-        return db.accept_reply(
+        receipt, event = db.accept_reply(
             self.conn, workspace_id=self.workspace_id, chat_id=chat_id, request=text,
             node_id=self.node_id, draft_id=draft_id or chat_id, draft_text=draft_text,
             skill_id=skill_id, output_format=output_format, doc_workflow=doc_workflow,
             reuse_source_ids=reuse_source_ids)
+        receipt.update(slot=slot, slot_revision=selection["revision"],
+                       reuse_source_ids=reuse_source_ids)
+        return receipt, event
 
     # -- update installation -------------------------------------------------
     def begin_install(self) -> None:
@@ -1783,14 +1794,8 @@ class Coordinator:
                 wanted_window = None
                 # A conversation longer than the default window may use more of
                 # the window the model declares, when this computer has room.
-                if uses_model and (not preview.newest_fits or preview.omitted_count):
-                    declared = (observed.get(model_id) or {}).get("context_length") or 0
-                    needed = (preview.estimated_input_tokens
-                              + admission.DEFAULT_OUTPUT[workflow_mode] + 512)
-                    for size in (16384, 32768):
-                        if needed <= size <= declared:
-                            wanted_window = size
-                            break
+                if uses_model:
+                    wanted_window = self._wanted_window(preview, observed, model_id, workflow_mode)
                 model_name = runtime.split_key(model_id)[1] if model_id else None
                 reasoning = self.reasoning_for(model_id) if uses_model else False
                 reasoning_mode = "enabled" if reasoning else "disabled"
@@ -1942,12 +1947,7 @@ class Coordinator:
             # with a smaller measured window therefore receives a different
             # explicit pre-execution selection, never a hidden runtime
             # truncation.
-            window = (profile.qualified_context_tokens if profile
-                      else runtime.NUM_CTX)
-            allowance = (profile.default_output_tokens if profile
-                         else runtime.NUM_PREDICT)
-            messages, selection = context.select(
-                history, window=window, output_allowance=allowance)
+            messages, selection = self._select_context(history, profile)
             attempt_id = db.create_attempt(
                 self.conn, job_id=job_id,
                 node_id=route.node_id or self.node_id,
@@ -2294,13 +2294,43 @@ class Coordinator:
 
     # ---- context estimate -----------------------------------------------
 
-    def context_estimate(self, chat_id: str | None, draft: str = "") -> dict:
-        """What the next request would cost, from the one estimator we have.
+    @staticmethod
+    def _wanted_window(preview, observed, model_id, workflow):
+        if not preview.newest_fits or preview.omitted_count:
+            declared = (observed.get(model_id) or {}).get("context_length") or 0
+            needed = preview.estimated_input_tokens + admission.DEFAULT_OUTPUT[workflow] + 512
+            return next((size for size in (16384, 32768) if needed <= size <= declared), None)
 
-        `context.select` is the single source of truth — the same code that
-        decides what actually gets sent. The page renders this; it never counts
-        tokens of its own, so the indicator and the request can never disagree.
-        """
+    @staticmethod
+    def _select_context(history, profile):
+        return context.select(
+            history, window=profile.qualified_context_tokens if profile else runtime.NUM_CTX,
+            output_allowance=profile.default_output_tokens if profile else runtime.NUM_PREDICT)
+
+    def _preview_profile(self, pending, draft):
+        # Use the last local inventory. Typing must never initiate a runtime probe.
+        observed = self._observed_cache
+        if not observed:
+            return None
+        workflow = inference_profiles.CHAT
+        _, preview = context.select(pending, window=admission.DEFAULT_WINDOW,
+                                    output_allowance=admission.DEFAULT_OUTPUT[workflow])
+        task = self.request_task("chat", draft, estimated_tokens=preview.estimated_input_tokens,
+                                 default_budget=preview.input_budget_tokens)
+        choice = self.choose_model("chat", task=task, observed=observed)
+        key = choice.get("key")
+        if not key or choice.get("refusal"):
+            return None
+        offered = self._offered_reasoning(key, workflow, "text", observed=observed)
+        mode = "enabled" if self.reasoning_for(key) else "disabled"
+        if offered and mode not in offered:
+            mode = "disabled" if "disabled" in offered else "enabled"
+        return self.local_profile(
+            workflow=workflow, model_id=key, reasoning=mode, decoder="text", observed=observed,
+            context_window=self._wanted_window(preview, observed, key, workflow))
+
+    def context_estimate(self, chat_id: str | None, draft: str = "", *, augmented=False) -> dict:
+        """Estimate plain chat before admission, routing and file extraction."""
         history = self.chat_messages(chat_id) if chat_id else []
         draft = draft if isinstance(draft, str) else ""
         # The draft is the message that would be sent next, so it belongs in
@@ -2309,8 +2339,9 @@ class Coordinator:
         pending = list(history)
         if draft.strip():
             pending.append({"message_id": "__draft__", "role": "user", "text": draft})
-        _messages, selection = context.select(
-            pending, window=runtime.NUM_CTX, output_allowance=runtime.NUM_PREDICT)
+        profile = self._preview_profile(pending, draft)
+        _messages, selection = self._select_context(pending, profile)
+        augmented = augmented or bool(db.list_attachments(self.conn, chat_id=chat_id or "__new__"))
         used = selection.estimated_input_tokens
         budget = selection.input_budget_tokens
         share = (used / budget) if budget else 0.0
@@ -2334,6 +2365,7 @@ class Coordinator:
             "estimate": True,
             "note": selection.note,
             "draft_counted": bool(draft.strip()),
+            "scope": "plain_chat" if profile and not augmented else "unknown",
             "policy": ("Older complete exchanges are left out of a request when "
                        "it will not fit. Saved history is never changed."),
         }
@@ -2664,13 +2696,14 @@ class Coordinator:
                                     "workflow": docflow.WORKFLOW_CONVERSION}
             base = docflow.general_document_messages(request_text, [])
             history = self.chat_messages(chat_id)[:-1]
+            scope = {}
             built = self._fit_document_prompt(
                 base, docflow.DOCUMENT_NUM_PREDICT,
                 lambda budget: docflow.general_document_messages(
-                    request_text, [], history, budget=budget),
+                    request_text, [], history, budget=budget, scope=scope),
                 context_window=context_window)
             return built, None, {"workflow": docflow.WORKFLOW_GENERAL,
-                                 "general": True, **docflow.GENERAL_CALL}
+                                 "general": True, "scope": scope, **docflow.GENERAL_CALL}
 
         prepared = docflow.prepare_sources(
             self, chat_id=chat_id, message_id=message_id, job_id=job_id,
@@ -2728,18 +2761,23 @@ class Coordinator:
             # page citations, so nothing is resolved against the sources.
             base = docflow.general_document_messages(question, [])
             history = self.chat_messages(chat_id)[:-1]
+            scope = {}
             built = self._fit_document_prompt(
                 base, docflow.DOCUMENT_NUM_PREDICT,
                 lambda budget: docflow.general_document_messages(
-                    question, prepared.sources, history, budget=budget),
+                    question, prepared.sources, history, budget=budget, scope=scope),
                 context_window=context_window)
-            return built, prepared, {"prepared": prepared, "general": True,
+            return built, prepared, {"prepared": prepared, "general": True, "scope": scope,
                                      "workflow": docflow.WORKFLOW_GENERAL,
                                      **docflow.GENERAL_CALL}
 
         # The fixed approval note: the report is the first attachment, the rest
         # are SOPs. Unchanged, and still what C08 is accepted against.
         report, *supporting = prepared.sources
+        if (report["source_id"] != attachments[0]["attachment_id"]
+                or not any(p["text"].strip() for p in report["pages"])):
+            raise docflow.WorkflowError(
+                "unreadable_report", "The first attachment could not be read as the report.")
         passages = []
         if supporting:
             try:
@@ -2753,13 +2791,12 @@ class Coordinator:
          open_items, conflicts) = self._approval_prompt(
              question, report, supporting, passages,
              context_window=context_window)
-        allowed_pages = {report["source_id"]: {p["number"] for p in pages}}
-        for passage in passages:
-            allowed_pages.setdefault(passage.source_id, set()).add(passage.page)
-        citation_sources = [
-            {**source, "pages": [page for page in source["pages"]
-                                  if page["number"] in allowed_pages[source["source_id"]]]}
-            for source in prepared.sources if source["source_id"] in allowed_pages]
+        citation_sources = [{**report, "pages": pages}]
+        for source in supporting:
+            excerpts = [{"number": p.page, "text": p.text} for p in passages
+                        if p.source_id == source["source_id"]]
+            if excerpts:
+                citation_sources.append({**source, "pages": excerpts})
         return built, prepared, {"passages": passages, "report": report,
                                  "prepared": prepared,
                                  "citation_sources": citation_sources,
@@ -2886,13 +2923,16 @@ class Coordinator:
                                               model_id=model_id)
             if self.is_cancelled(job_id) or self.stopping.is_set():
                 raise docflow.Cancelled()
-            sources = prepared.sources if prepared else []
+            fit = extra["scope"]
+            sources = fit["included"]
+            scope = docflow.prompt_scope(prepared, sources, history_omitted=fit["history_omitted"])
             artifact = self._write_artifact(
                 job_id, chat_id, attempt_id, title=document["title"],
                 blocks=docflow.general_blocks(document, sources),
-                workflow=docflow.WORKFLOW_GENERAL)
+                workflow=docflow.WORKFLOW_GENERAL, scope=scope)
             extra["_artifact"] = artifact
-            return docflow.written_answer(document["title"], artifact, sources)
+            return self._format_result(artifact, docflow.written_answer,
+                                       document["title"], artifact, sources)
 
         note = self._approval_note(job_id, answer, extra, model_id=model_id)
         if self.is_cancelled(job_id) or self.stopping.is_set():
@@ -2904,10 +2944,12 @@ class Coordinator:
             blocks=docflow.note_blocks(note, prepared.sources,
                                        extra.get("passages", [])),
             workflow=docflow.WORKFLOW_APPROVAL_NOTE,
-            citations=docflow.citation_list(note))
+            citations=docflow.citation_list(note),
+            scope=docflow.prompt_scope(prepared, extra["citation_sources"],
+                                       report_id=extra["report"]["source_id"]))
         extra["_artifact"] = artifact
-        return docflow.artifact_answer(note, artifact, prepared,
-                                       extra.get("passages", []))
+        return self._format_result(artifact, docflow.artifact_answer, note, artifact,
+                                   prepared, extra.get("passages", []))
 
     def _chat_backed_answer(self, job_id, chat_id, attempt_id, skill_id,
                             answer, extra, *, model_id):
@@ -2930,7 +2972,10 @@ class Coordinator:
         artifact = self._write_artifact(
             job_id, chat_id, attempt_id, title=docflow.conversion_title(text),
             blocks=docflow.conversion_blocks(text),
-            workflow=docflow.WORKFLOW_CHAT_DOCUMENT)
+            workflow=docflow.WORKFLOW_CHAT_DOCUMENT,
+            scope=docflow.prompt_scope(extra.get("prepared"), extra.get("sent_sources", []),
+                                       history_omitted=bool(extra.get("selection") and
+                                                            extra["selection"].omitted_count)))
         extra["_artifact"] = artifact
         return answer
 
@@ -2942,8 +2987,18 @@ class Coordinator:
         chosen = (row["output_format"] if row else None) or docflow.DEFAULT_OUTPUT_FORMAT
         return chosen if chosen in docflow.OUTPUT_FORMATS else docflow.DEFAULT_OUTPUT_FORMAT
 
+    def _format_result(self, artifact, formatter, *args):
+        try:
+            answer = formatter(*args)
+            warning = artifact["validation"].get("prompt_scope", {}).get("warning")
+            return f"**{warning}**\n\n{answer}" if warning else answer
+        except Exception:
+            db.delete_artifact(self.conn, db.artifacts_root(self.state_path),
+                               artifact["artifact_id"], self.workspace_id)
+            raise
+
     def _write_artifact(self, job_id, chat_id, attempt_id, *, title, blocks,
-                        workflow, citations=None):
+                        workflow, citations=None, scope=None):
         """Write, validate and record one artifact in the requested format.
 
         One path for every document this build produces, so a `.pdf` is
@@ -2954,6 +3009,8 @@ class Coordinator:
         fmt = self.job_output_format(job_id)
         writer = pdfgen if fmt == docflow.FORMAT_PDF else docgen
         root = db.artifacts_root(self.state_path)
+        if scope and scope["warning"]:
+            blocks = [blocks[0], docgen.Block(scope["warning"], "Quote"), *blocks[1:]]
         stored = f"{db.new_id()}.{fmt}"
         try:
             if fmt == docflow.FORMAT_PDF:
@@ -2962,7 +3019,13 @@ class Coordinator:
                 written = docgen.write_docx(root / stored, title=title, blocks=blocks)
         except (docgen.ArtifactError, pdfgen.ArtifactError) as exc:
             raise docflow.WorkflowError(exc.code, str(exc)) from exc
-        validation = writer.validate(root / stored)
+        try:
+            validation = writer.validate(root / stored)
+            if scope is not None:
+                validation["prompt_scope"] = scope
+        except Exception:
+            (root / stored).unlink(missing_ok=True)
+            raise
         if not validation["readable"]:
             (root / stored).unlink(missing_ok=True)
             raise docflow.WorkflowError(
@@ -3007,7 +3070,7 @@ class Coordinator:
             job_id, chat_id, attempt_id, title=title,
             blocks=docflow.conversion_blocks(text),
             workflow=docflow.WORKFLOW_CONVERSION)
-        return docflow.conversion_answer(artifact, previous)
+        return self._format_result(artifact, docflow.conversion_answer, artifact, previous)
 
     def _finish_document(self, job_id, chat_id, attempt_id, extra, reasoning):
         """Complete a skill that answered without calling the model."""
@@ -3667,21 +3730,34 @@ class Coordinator:
             (chat_id,))]
         if with_attachments:
             by_message = db.attachments_by_message(self.conn, chat_id)
-            # A reopened conversation and an export both need to say which
-            # skill read which files, so the skill travels with the message.
-            skills = {r["job_id"]: r["skill_id"] for r in self.conn.execute(
-                "SELECT job_id, skill_id FROM jobs WHERE chat_id=?", (chat_id,))}
+            jobs = {r["job_id"]: r for r in self.conn.execute(
+                "SELECT job_id, skill_id, reuse_sources_json FROM jobs"
+                " WHERE chat_id=? AND workspace_id=?", (chat_id, self.workspace_id))}
+            user_messages = {r["message_id"] for r in rows if r["role"] == "user"}
+            sent = {f["attachment_id"]: f for mid, files in by_message.items()
+                    if mid in user_messages for f in files
+                    if f["state"] == "sent" and f["workspace_id"] == self.workspace_id}
+            extracted = {(r["job_id"], r["source_id"]): json.loads(r["uncertain_json"])
+                         for r in self.conn.execute(
+                "SELECT job_id, source_id, uncertain_json FROM document_sources"
+                " WHERE chat_id=? AND workspace_id=?",
+                (chat_id, self.workspace_id))}
             artifacts = {}
             for artifact in db.artifacts_for_chat(self.conn, self.workspace_id, chat_id):
                 artifacts.setdefault(artifact["job_id"], []).append(artifact)
             for row in rows:
-                row["attachments"] = by_message.get(row["message_id"], [])
-                if row["role"] == "user" and row["job_id"]:
-                    try:
-                        _, row["attachments"] = self._request_sources(chat_id, row["job_id"])
-                    except docflow.WorkflowError:
-                        pass  # unavailable references cannot become readable attachments
-                row["skill_id"] = skills.get(row["job_id"])
+                job = jobs.get(row["job_id"])
+                files = list(by_message.get(row["message_id"], []))
+                if row["role"] == "user" and job:
+                    ids = json.loads(job["reuse_sources_json"] or "[]")
+                    files.extend({**sent[i], "reused": True} for i in ids if i in sent)
+                # Re-extraction replaces source rows. Never infer an earlier
+                # turn's reading from another job's later extraction.
+                row["attachments"] = [
+                    {**f, "extracted": (row["job_id"], f["attachment_id"]) in extracted,
+                     "extraction_notes": extracted.get((row["job_id"], f["attachment_id"]), [])}
+                    for f in files if f["attachment_id"] in sent]
+                row["skill_id"] = job["skill_id"] if job else None
                 row["artifacts"] = (artifacts.pop(row["job_id"], [])
                                     if row["role"] == "assistant" else [])
         return rows
@@ -4419,8 +4495,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._provision(lambda: c.provisioner.plan(
                     runtime.split_key(self._text(_as_payload(query), "model", 300))[1]))
             elif route == "/v1/attachments":
-                self._json({"attachments": db.list_attachments(
-                    c.conn, chat_id=query["chat_id"][0])})
+                self._json(db.draft_selection(c.conn, query["chat_id"][0]))
             elif route == "/v1/desktop/focus":
                 # Polled by the desktop shell; a second launch sets the flag.
                 wanted = c.focus_requested.is_set()
@@ -4559,11 +4634,15 @@ class Handler(BaseHTTPRequestHandler):
                         not isinstance(doc_workflow, str)
                         or doc_workflow not in docflow.DOC_WORKFLOWS):
                     raise RequestError("invalid document workflow")
+                attachment_ids = payload.get("attachment_ids", [])
+                if not isinstance(attachment_ids, list):
+                    raise RequestError("invalid file selection")
                 receipt = c.submit(
                     chat_id, text, draft_id=draft_id, skill_id=skill_id,
                     output_format=output_format, doc_workflow=doc_workflow,
                     reuse_source_ids=payload.get("reuse_source_ids"),
-                    draft_text=draft_text, return_receipt=True)
+                    draft_text=draft_text, return_receipt=True,
+                    attachment_ids=attachment_ids, slot_revision=payload.get("slot_revision"))
                 self._json(receipt, 202)
             elif route == "/v1/chat/rename":
                 chat_id = self._text(payload, "chat_id", 36)
@@ -4590,7 +4669,7 @@ class Handler(BaseHTTPRequestHandler):
                 draft = payload.get("draft", "")
                 if not isinstance(draft, str) or len(draft) > 16_384:
                     raise RequestError("draft must be text of at most 16384 characters")
-                self._json(c.context_estimate(chat_id, draft))
+                self._json(c.context_estimate(chat_id, draft, augmented=bool(payload.get("augmented"))))
             elif route == "/v1/attachments":
                 self._json(self._attach(c, payload), 201)
             elif route == "/v1/attachment/delete":

@@ -139,6 +139,41 @@ def read_png(blob: bytes) -> dict:
             "rows": rows, "filters": filters, "order": order}
 
 
+class NativeSerialization(unittest.TestCase):
+    def test_count_and_text_cannot_enter_together(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        entered, release, second = Event(), Event(), Event()
+
+        class Document:
+            def __len__(self):
+                entered.set()
+                release.wait(2)
+                return 1
+
+            def close(self):
+                pass
+
+        def open_doc(*args):
+            if entered.is_set():
+                second.set()
+            return Document()
+
+        with patch.object(pdfrender, "_pdfium", return_value=(None, None)), \
+                patch.object(pdfrender, "_pdfium_document", side_effect=open_doc), \
+                patch.object(pdfrender, "_pdfium_page_text", return_value="page"), \
+                ThreadPoolExecutor(2) as pool:
+            count = pool.submit(pdfrender._pdfium_page_count, minimal_pdf())
+            self.assertTrue(entered.wait(2))
+            text = pool.submit(pdfrender.text_pages, minimal_pdf())
+            try:
+                self.assertFalse(second.wait(0.15))
+            finally:
+                release.set()
+            self.assertEqual(count.result(), 1)
+            self.assertEqual(text.result(), ["page"])
+
+
 class PngEncoding(unittest.TestCase):
     """The encoder, on its own. No PDF involved."""
 

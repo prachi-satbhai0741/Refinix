@@ -53,6 +53,13 @@ class TestRename(Base):
 
 
 class TestSearch(Base):
+    def test_unicode_casefold_and_expanding_prefix_preserve_snippet(self):
+        chat = self.chat("École")
+        db.add_message(self.conn, chat, "user", "ß" * 100 + " ΟΔΟΣ 100%_")
+        self.assertEqual(db.search(self.conn, "école")[0]["chat_id"], chat)
+        self.assertIn("ΟΔΟΣ", db.search(self.conn, "οδος 100%_")[0]["snippet"])
+        self.assertFalse(db.search(self.conn, "οδος 100%X"))
+
     def test_finds_titles_and_messages(self):
         c = self.chat("Pump inspection")
         db.add_message(self.conn, c, "user", "the bearing is worn")

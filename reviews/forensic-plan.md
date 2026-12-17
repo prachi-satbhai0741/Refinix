@@ -1,6 +1,6 @@
 # Remediation sequence and acceptance criteria
 
-Batch 0 is recorded at ff9408f. Batch 1 has local working-tree changes. Later batches, package exercises and policy decisions remain open. ID ranges below are inclusive. Use the [matrix](forensic-matrix.md) and [new findings](forensic-findings.md) for each failure oracle. Preserve failing examples before modifying behavior. Separate commits by invariant and review them before combining release evidence.
+Batch 0 is recorded at ff9408f and Batch 1 at f25cf50. Batch 2 has uncommitted local changes. Later batches, package exercises and policy decisions remain open. ID ranges below are inclusive. Use the [matrix](forensic-matrix.md) and [new findings](forensic-findings.md) for each failure oracle. Preserve failing examples before modifying behavior. Separate commits by invariant and review them before combining release evidence.
 
 ## 0 · Establish reliable gates
 
@@ -21,6 +21,8 @@ Dependencies for later batches are stable request identity, DB ownership and a d
 Exit on temporary rollback isolation, no lost bytes after failed deletion, immediate retry after failed admission, no applied outcome before writes, correct mixed-case path decisions and successful Undo after interruption. Exercise Linux descriptor traversal, macOS insensitive and sensitive volumes and Windows locked, long and Unicode paths. R48 is a demonstrated failure on the tested host. Test cancellation during proposal, validation, backup and replacement. Avoid holding DB locks over external waits. Any schema change needs approved migration and prior-version recovery tests. Stop admissions and drain pending writes before rollback. Preserve backups, cleanup intents and one-shot records.
 
 ## 2 · Restore request and document fidelity
+
+**Implemented locally, pending native qualification.** The [Batch 2 LF report](forensic-batch-2.md) records regression coverage, approved DOCX export, timing retries and outstanding platform checks. The original scope and exit criteria follow.
 
 R03–05, R15, R18–21, R23, R31–33, R42, R49, R56, R59, R64, R70, R72, R79, R88–89, R91, NC02, NC04, NC07, NC08. Build on batch 1. Use slot revision and explicit selected IDs through UI/app.js, desktop/shell.py and server.py. Reconcile results against the server receipt, including new-chat promotion. Never replay a send, prepare or install on a read error. Keep search, focus and Markdown changes separately testable. Share effective budget with batch 4.
 

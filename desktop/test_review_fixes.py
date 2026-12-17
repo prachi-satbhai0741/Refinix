@@ -17,6 +17,19 @@ from desktop import lifecycle, refinix, shell, update_apply
 
 
 class TestDesktopReviewFixes(unittest.TestCase):
+    def test_native_picker_keeps_original_slot_and_accounts_for_excess(self):
+        app = Mock()
+        app._current_chat.side_effect = ["original", "later"]
+        app.window.create_file_dialog.return_value = ["chosen.txt"]
+        with patch.object(shell, "_import_webview", return_value=Mock()):
+            shell.Bridge(app).choose_files()
+        app.take_files.assert_called_once_with([Path("chosen.txt")], chat_id="original")
+        paths = [Path(f"missing-{i}.txt") for i in range(11)]
+        result = shell.DesktopApp.take_files(app, paths, chat_id="original")
+        self.assertEqual(len(result["rejected"]), 11)
+        self.assertIn("limit", result["rejected"][-1]["reason"])
+
+
     def test_interrupted_setup_recovers_before_importing_application_dependencies(self):
         script = '''
 import importlib.abc, json, sys

@@ -745,6 +745,7 @@ def connect(path: Path, *, owner=None,
     except OSError:
         pass
     conn.row_factory = sqlite3.Row
+    conn.create_function("unicode_fold", 1, str.casefold, deterministic=True)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=30000")
@@ -1084,12 +1085,18 @@ def delete_chat(conn, chat_id: str, attachment_root: Path | None = None,
     retry_cleanup(conn, attachment_root, artifact_root)
 
 
-# SQLite LIKE treats % and _ as wildcards. A literal search must escape them,
-# or typing "100%" would silently match everything.
-def _literal(term: str) -> str:
-    return (term.replace("\\", "\\\\")
-                .replace("%", "\\%")
-                .replace("_", "\\_"))
+def _match_span(text, folded):
+    """Map folded offsets back to original characters (e.g. ß → ss)."""
+    at = text.casefold().index(folded)
+    offset = 0
+    start = None
+    for index, char in enumerate(text):
+        offset += len(char.casefold())
+        if start is None and offset > at:
+            start = index
+        if offset >= at + len(folded):
+            return start, index + 1
+    return 0, len(text)
 
 
 @serialized
@@ -1102,31 +1109,30 @@ def search(conn, term: str, limit: int = 40) -> list[dict]:
     term = (term or "").strip()
     if not term:
         return []
-    pattern = f"%{_literal(term)}%"
+    pattern = term.casefold()
     rows = conn.execute(
         """
         SELECT c.chat_id, c.title, c.pinned, c.updated_at,
                'title' AS field, c.title AS snippet, NULL AS message_id
           FROM chats c
-         WHERE c.title LIKE ? ESCAPE '\\' AND c.kind = 'chat'
+         WHERE instr(unicode_fold(c.title), ?) > 0 AND c.kind = 'chat'
         UNION ALL
         SELECT c.chat_id, c.title, c.pinned, m.created_at,
                m.role AS field, m.text AS snippet, m.message_id
           FROM messages m JOIN chats c ON c.chat_id = m.chat_id
-         WHERE m.text LIKE ? ESCAPE '\\' AND c.kind = 'chat'
+         WHERE instr(unicode_fold(m.text), ?) > 0 AND c.kind = 'chat'
          ORDER BY updated_at DESC
          LIMIT ?
         """,
         (pattern, pattern, limit),
     ).fetchall()
 
-    lowered = term.lower()
     results = []
     for row in rows:
         text = row["snippet"] or ""
-        at = text.lower().find(lowered)
+        at, end = _match_span(text, pattern)
         start = max(0, at - 40)
-        snippet = text[start:at + len(term) + 60].replace("\n", " ")
+        snippet = text[start:end + 60].replace("\n", " ")
         results.append({
             "chat_id": row["chat_id"], "title": row["title"],
             "pinned": bool(row["pinned"]), "field": row["field"],
@@ -1369,6 +1375,15 @@ def list_attachments(conn, chat_id=None, message_id=None) -> list[dict]:
             "SELECT * FROM attachments WHERE chat_id=? AND state='received'"
             " ORDER BY created_at, rowid", (chat_id,))
     return [{k: r[k] for k in r.keys() if k != "stored_name"} for r in rows]
+
+
+@serialized
+def draft_selection(conn, chat_id):
+    """Immutable upload IDs in display order identify this slot revision."""
+    files = list_attachments(conn, chat_id=chat_id)
+    ids = [f["attachment_id"] for f in files]
+    revision = hashlib.sha256(json.dumps([chat_id, ids]).encode()).hexdigest()
+    return {"slot": chat_id, "revision": revision, "attachments": files}
 
 
 @serialized
@@ -2867,6 +2882,10 @@ def public_artifact(conn, artifact_id: str, workspace_id: str) -> dict | None:
         (artifact_id, workspace_id)).fetchone()
     if row is None:
         return None
+    return _artifact_summary(row)
+
+
+def _artifact_summary(row):
     return {"artifact_id": row["artifact_id"], "chat_id": row["chat_id"],
             "job_id": row["job_id"], "attempt_id": row["attempt_id"],
             "workflow": row["workflow"], "filename": row["filename"],
@@ -2879,10 +2898,9 @@ def public_artifact(conn, artifact_id: str, workspace_id: str) -> dict | None:
 
 @serialized
 def artifacts_for_chat(conn, workspace_id: str, chat_id: str) -> list[dict]:
-    ids = [r["artifact_id"] for r in conn.execute(
-        "SELECT artifact_id FROM artifacts WHERE workspace_id=? AND chat_id=?"
+    return [_artifact_summary(row) for row in conn.execute(
+        "SELECT * FROM artifacts WHERE workspace_id=? AND chat_id=?"
         " ORDER BY created_at, rowid", (workspace_id, chat_id))]
-    return [public_artifact(conn, i, workspace_id) for i in ids]
 
 
 @serialized

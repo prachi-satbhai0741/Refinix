@@ -102,7 +102,15 @@ function page({ bridge } = {}) {
     fetch: (path, options) => new Promise((resolve, reject) => requests.push({
       path, options,
       body: options && options.body ? JSON.parse(options.body) : null,
-      reply(body = {}, ok = true) { resolve({ ok, json: async () => body }); },
+      reply(body = {}, ok = true) {
+        if (path === '/v1/messages' && body.job_id) {
+          const req = JSON.parse(options.body);
+          body = {message_id:'m', chat_id:req.chat_id, slot:req.draft_id,
+            slot_revision:req.slot_revision, attachment_ids:req.attachment_ids,
+            reuse_source_ids:req.reuse_source_ids, ...body};
+        }
+        resolve({ ok, json: async () => body });
+      },
       fail(message) { reject(new Error(message)); },
     })),
     setTimeout: (fn) => { scope.timer = fn; return 1; },
@@ -273,7 +281,7 @@ test('the indicator shows a compact estimate from the coordinator', async () => 
   const request = await estimate(p, OK_ESTIMATE);
   assert.equal(request.path, '/v1/context');
   assert.equal(request.options.method, 'POST');
-  assert.deepEqual(request.body, { chat_id: 'chat-1', draft: 'a draft' });
+  assert.deepEqual(request.body, { chat_id: 'chat-1', draft: 'a draft', augmented: true });
   assert.doesNotMatch(request.path, /a draft|chat-1/);
   const figure = p.document.getElementById('context-figure').textContent;
   assert.match(figure, /Context ≈ 1\.2k \/ 5\.2k/);
@@ -710,7 +718,7 @@ for (const scenario of ['accepted', 'rejected', 'changed', 'switched', 'new', 'n
       saveDraftSoon = async () => {}; openChat = async () => {};
       loadChats = async () => {}; refreshContext = () => {};
       chooseSkill('write-document');`);
-    const sending = p.run("send('request')");
+    const sending = p.run("stagedSlot=currentSlot(); stagedRevision='selection'; send('request')");
     await tick();
     if (isNew) { p.requests.shift().reply({chat_id:'chat-new'}); await tick(); }
     const request = p.requests.shift();
@@ -728,7 +736,9 @@ for (const scenario of ['accepted', 'rejected', 'changed', 'switched', 'new', 'n
       if (isNew) assert.equal(p.run('skillByChat.get(NEW_CHAT_DRAFT) || null'), null);
       if (scenario === 'new-changed') {
         assert.equal(p.document.getElementById('skill-chip').hidden, false);
-        const next = p.run("send('next request')");
+        p.requests.shift().reply({slot:'chat-new', revision:'after', attachments:[]});
+        await tick();
+        const next = p.run("stagedSlot=currentSlot(); stagedRevision='selection'; send('next request')");
         await tick();
         const followup = p.requests.shift();
         assert.equal(followup.body.skill_id, 'read-document');
@@ -744,7 +754,7 @@ test('an earlier source is sent explicitly and remains scoped to its chat', asyn
   p.run(`chatId='chat-1'; renderStaged=()=>{}; saveDraftSoon=async()=>{};
     openChat=async()=>{}; loadChats=async()=>{}; refreshContext=()=>{};
     chooseReuse({attachment_id:'11111111-1111-1111-1111-111111111111', filename:'scan.png'});`);
-  const sending = p.run("send('Complete the OCR')");
+  const sending = p.run("stagedSlot=currentSlot(); stagedRevision='selection'; send('Complete the OCR')");
   await tick();
   assert.deepEqual(p.requests[0].body.reuse_source_ids,
                    ['11111111-1111-1111-1111-111111111111']);
@@ -827,7 +837,7 @@ test('the chosen workflow is what the request actually sends', async () => {
   const p = writing();
   p.run(`document.getElementById('workflow-select').value = '${APPROVAL}';
          document.getElementById('workflow-select').dispatch('change');`);
-  const sending = p.run("send('Draft the approval note')");
+  const sending = p.run("stagedSlot=currentSlot(); stagedRevision='selection'; send('Draft the approval note')");
   await tick();
   assert.equal(p.requests[0].body.skill_id, 'write-document');
   assert.equal(p.requests[0].body.doc_workflow, APPROVAL);
@@ -836,7 +846,7 @@ test('the chosen workflow is what the request actually sends', async () => {
 
 test('the default workflow sends general_document, not the approval note', async () => {
   const p = writing();
-  const sending = p.run("send('Write me a document explaining machine learning')");
+  const sending = p.run("stagedSlot=currentSlot(); stagedRevision='selection'; send('Write me a document explaining machine learning')");
   await tick();
   assert.equal(p.requests[0].body.doc_workflow, 'general_document');
   p.requests.shift().reply({ job_id: 'job-1' }); await sending;
@@ -861,7 +871,7 @@ test('removing the skill hides the workflow and stops sending one', async () => 
          skillByChat.delete('chat-1'); renderSkill();`);
   assert.equal(p.run("document.getElementById('workflow-chip').hidden"), true);
   assert.equal(p.run("document.getElementById('workflow-hint').hidden"), true);
-  const sending = p.run("send('an ordinary question')");
+  const sending = p.run("stagedSlot=currentSlot(); stagedRevision='selection'; send('an ordinary question')");
   await tick();
   // No stale document workflow contaminates an ordinary turn.
   assert.equal(p.requests[0].body.doc_workflow, undefined);
@@ -879,7 +889,7 @@ test('the other document skills neither show nor send a workflow', async () => {
       skillByChat.set('chat-1', capabilities[0]); renderSkill();`);
     assert.equal(p.run("document.getElementById('workflow-chip').hidden"), true,
                  `${id} must not offer a document workflow`);
-    const sending = p.run("send('read it')");
+    const sending = p.run("stagedSlot=currentSlot(); stagedRevision='selection'; send('read it')");
     await tick();
     assert.equal(p.requests[0].body.doc_workflow, undefined, id);
     p.requests.shift().reply({ job_id: 'job-1' }); await sending;
@@ -984,7 +994,7 @@ test('sending still works unchanged from the new layout', async () => {
   const p = writing();
   p.run(`document.getElementById('workflow-select').value = '${APPROVAL}';
          document.getElementById('workflow-select').dispatch('change');`);
-  const sending = p.run("send('Draft the approval note')");
+  const sending = p.run("stagedSlot=currentSlot(); stagedRevision='selection'; send('Draft the approval note')");
   await tick();
   assert.equal(p.requests[0].body.doc_workflow, APPROVAL);
   assert.equal(p.requests[0].body.text, 'Draft the approval note');
@@ -1005,4 +1015,76 @@ test('the context indicator opens its details and Escape closes them', async () 
   assert.match(source, /meter\.addEventListener\('click'[\s\S]*?openContextPopover\(\)/);
   assert.match(source, /saveDraftSoon\(\);\s*\/\/[^\n]*\n\s*refreshContextSoon\(\);/);
   assert.match(source, /e\.key === 'Escape' && contextPopover\) closeContextPopover\(true\)/);
+});
+
+test('late rejected file list cannot clear a different slot', async () => {
+  const p = page();
+  const a = p.run("chatId='A'; renderStaged=()=>{}; loadStaged()");
+  const b = p.run("chatId='B'; loadStaged()");
+  p.requests[1].reply({slot:'B', revision:'fresh', attachments:[{attachment_id:'B1'}]});
+  await b;
+  p.requests[0].fail('late'); await a;
+  assert.equal(p.run('staged[0].attachment_id'), 'B1');
+  assert.equal(p.run('stagedRevision'), 'fresh');
+  const retry = p.run("loadStaged()");
+  p.requests[2].fail('offline'); await retry;
+  assert.equal(p.run('stagedRevision'), null);
+});
+
+test('mismatched receipt never clears the selected upload or replays the send', async () => {
+  const p = page();
+  const sending = p.run("chatId='A'; stagedSlot='A'; stagedRevision='r'; staged=[{attachment_id:'id'}]; saveDraftSoon=async()=>{}; send('request')");
+  await tick();
+  assert.deepEqual(p.requests[0].body.attachment_ids, ['id']);
+  p.requests[0].reply({job_id:'j', attachment_ids:[]});
+  await assert.rejects(sending, /status unknown/);
+  assert.equal(p.run('staged.length'), 1);
+  assert.equal(p.requests.filter(r => r.path === '/v1/messages').length, 1);
+});
+
+test('a transient status failure retries only the read', async () => {
+  const p = page();
+  const result = await p.run("globalThis.reads=0; setTimeout=fn=>fn(); loadStatus=async()=>{ if(++reads===1) throw Error('offline'); return {updates:{install:{state:'ready'}}}; }; waitForPreparation(3)");
+  assert.equal(result.install.state, 'ready');
+  assert.equal(p.run('reads'), 2);
+  assert.equal(p.requests.length, 0);
+});
+
+test('a late failed search cannot overwrite a refreshed filter', async () => {
+  const p = page();
+  const stale = p.run("runSearch('old')");
+  const current = p.run("runSearch('selected')");
+  p.requests[1].reply({results:[]}); await current;
+  p.requests[0].fail('late'); await stale;
+  const refresh = p.run('loadChats()');
+  assert.match(p.requests[2].path, /search.*selected/);
+  p.requests[2].reply({results:[]}); await refresh;
+});
+
+test('folder keyboard activation restores focus on expand and collapse only', () => {
+  const p = page();
+  p.run("globalThis.queueMicrotask=fn=>fn(); globalThis.focusCount=0; globalThis.opened=new Set(); globalThis.host={append(){}}");
+  p.run("treeRow=opts=>globalThis.row={...opts,isConnected:true,focus(){focusCount++}}");
+  p.run("renderExplorer=()=>paintNodes([{kind:'folder',path:'p',name:'p',children:[]}],host,0,'repo',opened); renderExplorer()");
+  p.run("row.onClick({detail:0}); row.onClick({detail:0}); row.onClick({detail:1})");
+  assert.equal(p.run('focusCount'), 2);
+});
+
+test('lost event stream marks running job unknown until replay succeeds', async () => {
+  const p = page();
+  p.run("globalThis.EventSource=class{constructor(){globalThis.events=this}}; activeJob='job'; jobState='running'; connect(); events.onerror()");
+  const chip = p.document.getElementById('job-chip');
+  assert.match(chip.textContent, /unknown/);
+  const reconnect = p.run('events.onopen()');
+  p.requests.shift().reply({events:[]});
+  await reconnect;
+  assert.equal(chip.textContent, 'running');
+});
+
+test('browser intake accounts for eleven failures and never reads the excess file', async () => {
+  const p = page();
+  await p.run("globalThis.reads=0; globalThis.FileReader=class{readAsDataURL(){reads++;this.onerror()}}; renderStaged=()=>{}; uploadFiles(Array.from({length:11},(_,i)=>({name:'f'+i})), 'A')");
+  assert.equal(p.run('reads'), 10);
+  assert.match(p.notices.at(-1)[0], /11 files/);
+  assert.match(p.notices.at(-1)[2], /f10.*limit/);
 });

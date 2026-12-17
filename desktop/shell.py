@@ -330,7 +330,7 @@ class Bridge:
         return {"restarting": True}
 
     # -- files
-    def choose_files(self) -> dict:
+    def choose_files(self, expected_slot=None) -> dict:
         """Open the native picker, then hand the bytes to the coordinator.
 
         The page never sees a path. Rejections come back as readable reasons,
@@ -342,9 +342,13 @@ class Bridge:
             return {"accepted": [], "rejected": [
                 {"filename": "", "reason": "The native file picker is unavailable."}]}
         webview = _import_webview()
+        slot = self._app._current_chat()
+        if not slot or (expected_slot is not None and expected_slot != slot):
+            return {"accepted": [], "rejected": [
+                {"filename": "", "reason": "The active draft changed. Choose files again."}]}
         chosen = window.create_file_dialog(
             webview.OPEN_DIALOG, allow_multiple=True, file_types=DIALOG_FILE_TYPES)
-        return self._app.take_files([Path(p) for p in (chosen or [])])
+        return self._app.take_files([Path(p) for p in (chosen or [])], chat_id=slot)
 
     def choose_repository(self) -> dict:
         """Open the native folder dialog and connect what the person chose.
@@ -571,14 +575,20 @@ class DesktopApp:
                     pass
 
     # -- files ------------------------------------------------------------
-    def take_files(self, paths: list[Path]) -> dict:
+    def take_files(self, paths: list[Path], *, chat_id=None) -> dict:
         """Read chosen files and post them to the coordinator over loopback."""
         accepted, rejected = [], []
         if self.startup is None:
             return {"accepted": [], "rejected": [
                 {"filename": "", "reason": "Refinix is still starting."}]}
-        chat_id = self._current_chat()
-        for path in paths[:db.MAX_ATTACHMENTS_PER_REQUEST]:
+        chat_id = chat_id or self._current_chat()
+        if not chat_id:
+            return {"accepted": [], "rejected": [
+                {"filename": p.name, "reason": "The active draft is unknown."} for p in paths]}
+        for index, path in enumerate(paths):
+            if index >= db.MAX_ATTACHMENTS_PER_REQUEST:
+                rejected.append({"filename": path.name, "reason": "Selection limit exceeded."})
+                continue
             try:
                 if path.is_symlink() or not path.is_file():
                     raise db.AttachmentRejected("Only ordinary files can be attached.")
@@ -603,7 +613,7 @@ class DesktopApp:
                 rejected.append({"filename": path.name, "reason": result["error"]})
             else:
                 accepted.append(result["attachment"])
-        return {"accepted": accepted, "rejected": rejected}
+        return {"slot": chat_id, "accepted": accepted, "rejected": rejected}
 
     def connect_repository(self, selected: str) -> dict:
         """Register a natively chosen folder. Never called with a page value."""
@@ -653,13 +663,13 @@ class DesktopApp:
         except provisioning.ProvisioningError as exc:
             return {"error": str(exc), "code": exc.code}
 
-    def _current_chat(self) -> str:
+    def _current_chat(self) -> str | None:
         """Ask the page which conversation the selection belongs to."""
         try:
-            value = self.window.evaluate_js("window.refinixDraftId || '__new__'")
+            value = self.window.evaluate_js("window.refinixDraftId")
         except Exception:                              # noqa: BLE001
             value = None
-        return value if isinstance(value, str) and 0 < len(value) <= 36 else "__new__"
+        return value if isinstance(value, str) and 0 < len(value) <= 36 else None
 
     def _post(self, route: str, payload: dict) -> dict:
         url = f"http://127.0.0.1:{self.startup.port}{route}"

@@ -263,13 +263,7 @@ test('repeated Settings refreshes only request a worker when mesh is enabled', a
         return { ok: true, json: async () => path === '/v1/status'
           ? ${JSON.stringify({ features })} : path === '/v1/jobs' ? { jobs: [] } : {} };
       };`);
-    for (const name of ['renderReadyLine', 'renderSetupAction', 'openSetupOnce',
-      'renderSkill', 'afterStatus', 'renderOverview', 'renderComputerCard',
-      'renderEngineCard', 'renderModelsCard', 'renderModelChoiceNote',
-      'renderOllamaLine', 'renderUpdatesCard', 'renderOthersCard',
-      'renderWorkCard', 'renderCapabilityCard', 'renderAdvanced']) {
-      p.run(`${name} = () => {};`);
-    }
+    stubStatusPaint(p);
     for (let i = 0; i < 3; i += 1) await p.run('loadStatus()');
     const calls = JSON.parse(p.run('JSON.stringify(networkCalls)'));
     assert.equal(calls.filter((path) => path === '/v1/worker').length,
@@ -612,4 +606,31 @@ test('an unsuitable-model readiness opens setup, not a terminal step', () => {
     action: { kind: 'open_setup', target: 'setup', label: 'Set up local AI' } } });
   const labels = p.run(`readinessActions(${JSON.stringify(status)}).map((a) => a.label)`);
   assert.deepEqual(Array.from(labels), ['Set up local AI', 'Check again']);
+});
+
+function stubStatusPaint(p) {
+  for (const name of ['renderReadyLine', 'renderSetupAction', 'openSetupOnce',
+    'renderSkill', 'afterStatus', 'renderOverview', 'renderComputerCard',
+    'renderEngineCard', 'renderModelsCard', 'renderModelChoiceNote',
+    'renderOllamaLine', 'renderUpdatesCard', 'renderOthersCard',
+    'renderWorkCard', 'renderCapabilityCard', 'renderAdvanced']) {
+    p.run(`${name} = () => {};`);
+  }
+}
+
+test('an older Settings jobs response cannot publish an older status', async () => {
+  const p = page();
+  stubStatusPaint(p);
+  p.run("globalThis.calls=[]; fetch=path=>new Promise(done=>calls.push({path,resolve:value=>done({ok:true,json:async()=>value})}))");
+  const first = p.run('loadStatus()');
+  p.run("calls.shift().resolve({version:'old'})");
+  await new Promise(resolve => setImmediate(resolve));
+  const second = p.run('loadStatus()');
+  p.run("calls[1].resolve({version:'new'})");
+  await new Promise(resolve => setImmediate(resolve));
+  p.run("calls[2].resolve({jobs:[]})");
+  await second;
+  p.run("calls[0].resolve({jobs:[]})");
+  await first;
+  assert.equal(p.run('lastStatus.version'), 'new');
 });

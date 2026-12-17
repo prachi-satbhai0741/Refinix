@@ -645,6 +645,42 @@ class TestArtifactsAndRouting(Harness):
 # --------------------------------------------------------------------------
 
 class TestWorkbookReading(unittest.TestCase):
+    def test_formula_followers_keep_formula_identity(self):
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(f'<worksheet xmlns="{xlsx.MAIN[1:-1]}"><sheetData><row>'
+                             '<c r="A1"><f t="shared"/><v>9</v></c>'
+                             '<c r="B1"><f t="shared"/></c></row></sheetData></worksheet>')
+        cells = xlsx._sheet_cells(root, "Sheet", [], "x.xlsx")
+        self.assertEqual(len(cells), 2)
+        self.assertIn("not recalculated", cells[0].display)
+        self.assertIn("no cached value", cells[1].display)
+
+    def test_cell_limit_is_never_silent(self):
+        import xml.etree.ElementTree as ET
+        for length in (4095, 4096, 4097):
+            value = "Ω" * length
+            for kind, inner in (("inlineStr", f"<is><t>{value}</t></is>"),
+                                ("s", "<v>0</v>"), ("n", f"<f>{value}</f>")):
+                root = ET.fromstring(f'<worksheet xmlns="{xlsx.MAIN[1:-1]}"><sheetData><row>'
+                                     f'<c r="A1" t="{kind}">{inner}</c></row></sheetData></worksheet>')
+                if length > 4096:
+                    with self.assertRaisesRegex(xlsx.SheetError, "A1"):
+                        xlsx._sheet_cells(root, "Sheet", [value], "x.xlsx")
+                else:
+                    self.assertEqual(len(xlsx._sheet_cells(root, "Sheet", [value], "x.xlsx")), 1)
+
+    def test_sheet_65_is_reported(self):
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(workbook())) as original, zipfile.ZipFile(out, "w") as z:
+            for name in original.namelist():
+                content = original.read(name)
+                if name == "xl/workbook.xml":
+                    content = content.replace(b"</sheets>", b'<sheet state="hidden"/>' * 63
+                                              + b'<sheet name="Last" r:id="rId1"/></sheets>')
+                z.writestr(name, content)
+        book = xlsx.read(out.getvalue(), "x.xlsx")
+        self.assertEqual((book["declared"], len(book["skipped"]), book["omitted"]), (65, 63, 1))
+
     def test_a_formula_is_never_reported_as_a_calculated_answer(self):
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as z:
