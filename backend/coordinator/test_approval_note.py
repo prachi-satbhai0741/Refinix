@@ -181,6 +181,36 @@ class TestFinalScope(GroundedHarness):
         self.assertIn("invalid.docx", scope["warning"])
         self.assertNotIn("missing exception", str(scope))
 
+    def test_only_budget_loss_counts_as_omitted_history(self):
+        pair = [{"role": "user", "text": "ask"}, {"role": "assistant", "text": "reply"}]
+        for tail in ([pair[0]], [{"role": "system", "text": "system"}],
+                     [pair[0], {"role": "assistant", "text": "  "}], [pair[1]]):
+            fit = {}
+            docflow.general_document_messages("write", [], pair + tail, scope=fit)
+            self.assertFalse(fit["history_omitted"])
+
+    def test_blank_pages_and_nameless_skips(self):
+        prepared = docflow.Prepared()
+        prepared.skipped.append({})
+        prepared.sources.append({"source_id": "s", "filename": "s.txt",
+                                 "pages": [{"number": 1, "text": "   "}]})
+        scope = docflow.prompt_scope(prepared, prepared.sources)
+        self.assertIn("a file was skipped", scope["warning"])
+        self.assertEqual(scope["sources"][0]["fragments"], [])
+        self.assertEqual(scope["sources"][0]["included_pages"], [])
+
+    def test_formatted_page_budget_charges_one_cut_marker(self):
+        source = {"source_id": "s", "filename": "s.txt",
+                  "pages": [{"number": 1, "text": "first"},
+                            {"number": 2, "text": "x" * 1000}]}
+        expected = [source["pages"][0], {"number": 2, "text": "x" * 200 + docflow.PAGE_CUT}]
+        budget = len(docflow._document_block(source, expected))
+        fit = {}
+        docflow.general_document_messages("write", [source], budget=budget, scope=fit)
+        self.assertEqual(fit["included"][0]["pages"], expected)
+        docflow.general_document_messages("write", [source], budget=budget - 1, scope=fit)
+        self.assertEqual(fit["included"][0]["pages"], expected[:1])
+
     def test_keep_latest_whole_exchange(self):
         history = [{"role": "user", "text": "stale" * 500}, {"role": "assistant", "text": "old"},
                    {"role": "user", "text": "correction"}, {"role": "assistant", "text": "latest"}]

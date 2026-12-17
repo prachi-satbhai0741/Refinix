@@ -572,6 +572,9 @@ def render_pages(data: bytes, *, max_pages: int = MAX_PAGES,
                  backend: str | None = None):
     """Yield `RenderedPage` in document order, one page at a time.
 
+    Use contextlib.closing when a consumer can stop early. The returned
+    page owns encoded bytes, so no PDFium call or handle access spans yield.
+
     A generator on purpose: the caller sends each page to the model and drops
     the pixels before the next page is drawn, so peak memory is one page rather
     than a whole scan. `should_cancel` is polled between pages, which is the

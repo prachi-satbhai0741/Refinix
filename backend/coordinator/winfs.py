@@ -55,6 +55,8 @@ GENERIC_READ = 0x80000000
 GENERIC_WRITE = 0x40000000
 # Zero-access metadata opens do not participate in delete sharing. Request
 # list access on each pinned directory and fail closed if it is denied.
+# SeChangeNotifyPrivilege bypasses traversal checks, not this explicit list
+# request. A traverse-only component below the root therefore stops the walk.
 FILE_LIST_DIRECTORY = 0x00000001
 METADATA_ONLY = 0
 # Deliberately without FILE_SHARE_DELETE: that omission is what stops another

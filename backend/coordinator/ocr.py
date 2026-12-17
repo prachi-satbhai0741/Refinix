@@ -543,8 +543,10 @@ def extract_pdf(data: bytes, *, filename: str,
     # injected renderer, or a second backend, must not be reported as the one
     # `probe()` happens to prefer.
     drew_pages = None
+    stream = None
     try:
-        for rendered in renderer(data, should_cancel=should_cancel):
+        stream = renderer(data, should_cancel=should_cancel)
+        for rendered in stream:
             if should_cancel is not None and should_cancel():
                 raise OcrError("cancelled", "Reading that document was stopped.")
             text = read_page(rendered.image, media_type=rendered.media_type,
@@ -566,6 +568,9 @@ def extract_pdf(data: bytes, *, filename: str,
             })
     except pdfrender.RenderError as exc:
         raise OcrError(exc.code, str(exc)) from exc
+    finally:
+        if hasattr(stream, "close"):
+            stream.close()
 
     if not pages:
         raise OcrError("empty", f"{filename} produced no pages to read.")

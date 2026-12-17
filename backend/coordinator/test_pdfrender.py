@@ -23,6 +23,7 @@ the point, and skipped when absent.
 
 from __future__ import annotations
 
+from contextlib import closing
 import pathlib
 import struct
 import unittest
@@ -140,6 +141,30 @@ def read_png(blob: bytes) -> dict:
 
 
 class NativeSerialization(unittest.TestCase):
+    def test_early_break_closes_document_and_allows_interleaved_render(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest.mock import MagicMock
+        first, second = MagicMock(), MagicMock()
+        first.__len__.return_value = second.__len__.return_value = 2
+
+        def stream():
+            return pdfrender._pdfium_render(minimal_pdf(), max_pages=2,
+                                            should_cancel=None, deadline_seconds=10)
+
+        with (patch.object(pdfrender, "_pdfium", return_value=(None, None)),
+              patch.object(pdfrender, "_pdfium_document", side_effect=[first, second]),
+              patch.object(pdfrender, "_pdfium_page", return_value="page"),
+              ThreadPoolExecutor(1) as pool):
+            pages = stream()
+            with closing(pages):
+                for page in pages:
+                    self.assertEqual(pool.submit(list, stream()).result(3), ["page", "page"])
+                    second.close.assert_called_once()
+                    first.close.assert_not_called()
+                    break
+            first.close.assert_called_once()
+
+
     def test_count_and_text_cannot_enter_together(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event
@@ -567,7 +592,8 @@ class RealScan(unittest.TestCase):
 
     def test_the_scan_is_not_rendered_blank(self):
         """A page of solid white would pass a size check and read as nothing."""
-        page = next(iter(pdfrender.render_pages(self.data)))
+        with closing(pdfrender.render_pages(self.data)) as pages:
+            page = next(pages)
         shades = {byte for row in read_png(page.image)["rows"] for byte in row}
         self.assertGreater(len(shades), 1, "the page has no ink at all")
 

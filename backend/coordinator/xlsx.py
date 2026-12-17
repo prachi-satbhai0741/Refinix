@@ -343,7 +343,8 @@ def read(data: bytes, filename: str) -> dict:
     if not results:
         raise SheetError(
             "empty",
-            f"{filename} has no readable worksheet. {omitted} omitted by the sheet limit."
+            f"{filename} has no readable worksheet."
+            + (f" {omitted} omitted by the sheet limit." if omitted > 0 else "")
             + (f" Skipped: {', '.join(skipped)}." if skipped else ""))
     return {"sheets": results, "skipped": skipped,
             "declared": len(declarations), "omitted": omitted}

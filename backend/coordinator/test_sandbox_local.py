@@ -581,6 +581,22 @@ class TestCodeWorkflow(SimulatedLinux, Base):
                  if a["action"] == "code.apply_mode"]
         self.assertEqual(modes[0]["detail"]["mode"], "sandbox_validated")
 
+    def test_cancel_at_return_overrides_a_passing_report(self):
+        proposal = self.propose_local()
+        self.use_sandbox(PASS)
+
+        def stop(files, *, cancel):
+            cancel.set()
+            return {"ran": True, "exit_status": 0, "tests_run": 1}
+
+        with patch.object(self.c.local_sandbox, "validate", side_effect=stop):
+            record = self.validate(proposal)
+        self.assertEqual(record["job_state"], "cancelled")
+        self.assertFalse(record["passed"])
+        self.assertEqual(self.c.conn.execute("SELECT state FROM jobs WHERE job_id=?",
+                                            (record["job_id"],)).fetchone()[0], "cancelled")
+        self.assertIsNone(db.latest_validation(self.c.conn, proposal["proposal_id"], self.c.workspace_id))
+
     def test_job_cancel_reaches_validation_only(self):
         proposal = self.propose_local()
         host = self.use_sandbox(PASS)

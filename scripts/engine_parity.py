@@ -23,6 +23,7 @@ acceptance. It never downloads anything.
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -457,8 +458,9 @@ def main(argv=None) -> int:
     if args.output.exists():
         print("refusing to replace an existing evidence file", file=sys.stderr)
         return 1
-    first = next(iter(pdfrender.render_pages(
-        (FIXTURES / "inspection-report-scan.pdf").read_bytes())), None)
+    data = (FIXTURES / "inspection-report-scan.pdf").read_bytes()
+    with closing(pdfrender.render_pages(data)) as pages:
+        first = next(pages, None)
     page_png = first.image if first is not None else None
     with tempfile.TemporaryDirectory(prefix="refinix-parity-") as work:
         work = Path(work)

@@ -116,6 +116,74 @@ class Base(unittest.TestCase):
 # --------------------------------------------------------------------------
 
 class TestBatchOne(Base):
+    def test_missing_operations_and_launch_state(self):
+        conn = self.c.conn
+        self.assertIsNone(db.finish_write(conn, "missing", "failed"))
+        self.assertIsNone(db.fail_launch(conn, "missing", self.c.node_id))
+        job = self.c.code._code_job("test")
+        db.set_job_state(conn, job, "context_preparing")
+        event = db.fail_launch(conn, job, self.c.node_id)
+        self.assertEqual(event["data"]["previous"], "context_preparing")
+        self.assertIsNone(db.fail_launch(conn, job, self.c.node_id))
+
+    def test_missing_or_empty_match_has_no_span(self):
+        for folded in ("", "absent"):
+            self.assertEqual(db._match_span("Straße", folded), (0, 0))
+        self.assertEqual(db._match_span("Straße", "ss"), (4, 5))
+
+    def test_bulk_sql_waits_for_transaction_owner(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        conn = self.c.conn
+        conn.execute("CREATE TEMP TABLE bulk_test(n INTEGER)")
+        with ThreadPoolExecutor(1) as pool:
+            for method, args in [(conn.executemany, ("INSERT INTO bulk_test VALUES (?)", [(1,)])),
+                                 (conn.executescript, ("INSERT INTO bulk_test VALUES (2);",))]:
+                entered = Event()
+
+                def write():
+                    entered.set()
+                    method(*args)
+
+                with db.LOCK:
+                    pending = pool.submit(write)
+                    self.assertTrue(entered.wait(2))
+                    self.assertRaises(TimeoutError, pending.result, 0.1)
+                pending.result(2)
+                conn.commit()
+        self.assertEqual(conn.execute("SELECT sum(n) FROM bulk_test").fetchone()[0], 3)
+
+    def test_cleanup_discards_invalid_rows_and_retries_db_error(self):
+        import sqlite3
+
+        conn, root = self.c.conn, self.c.attachments_root
+        root.mkdir(exist_ok=True, parents=True)
+        for name in ("later", "now", "safe"):
+            (root / name).write_text("data")
+        values = ["?", "{}", '["bad", "safe"]', '[[], "safe"]',
+                  '["attachments", "../safe"]', '["attachments", "later"]',
+                  '["attachments", "now"]']
+        with conn:
+            conn.executemany("INSERT INTO meta(key,value) VALUES (?,?)",
+                             [(f"cleanup:{i}", v) for i, v in enumerate(values)])
+        execute = conn.execute
+
+        def transient(sql, params=()):
+            if params == ("later",):
+                raise sqlite3.OperationalError("busy")
+            return execute(sql, params)
+
+        with patch.object(conn, "execute", side_effect=transient):
+            db.retry_cleanup(conn, root)
+        self.assertEqual(db.pending_cleanup(conn), 1)
+        self.assertTrue((root / "later").exists())
+        self.assertFalse((root / "now").exists())
+        db.retry_cleanup(conn, root)
+        self.assertEqual(db.pending_cleanup(conn), 0)
+        self.assertTrue((root / "safe").exists())
+
+
     def test_pending_page_ignores_expired_history(self):
         proposal = self.proposal()
         for _ in range(20):

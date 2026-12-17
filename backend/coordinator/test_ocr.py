@@ -570,6 +570,14 @@ class TestExtractPdf(unittest.TestCase):
                       "detail": "fake"},
             "detail": "fake " + ocr.STANDALONE_NOTE})
 
+    def test_page_failure_closes_the_retained_render_stream(self):
+        pages = render_ok(b"%PDF")
+        with self.ready(), patch.object(ocr, "read_page", side_effect=ocr.OcrError("cancelled", "stop")):
+            with self.assertRaises(ocr.OcrError):
+                ocr.extract_pdf(b"%PDF", profile=test_ocr_profile(), filename="scan.pdf",
+                                render=lambda *args, **kwargs: pages)
+        self.assertIsNone(next(pages, None))
+
     def test_pages_keep_the_renderers_numbering(self):
         with self.ready():
             result = ocr.extract_pdf(

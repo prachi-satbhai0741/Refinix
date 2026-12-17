@@ -218,7 +218,7 @@ MIN_PAGE_FRAGMENT = 200
 PAGE_CUT = "\n[… this page was cut to fit the request …]"
 
 
-def bounded_pages(source: dict, budget: int) -> tuple[list[dict], bool]:
+def bounded_pages(source: dict, budget: int, *, formatted=False) -> tuple[list[dict], bool]:
     """Pages that fit the budget, including a bounded part of one that does not.
 
     The earlier version stopped at the first oversized page and returned
@@ -229,21 +229,27 @@ def bounded_pages(source: dict, budget: int) -> tuple[list[dict], bool]:
     cut, and only a page with no room left at all is dropped.
     """
     kept, used, trimmed = [], 0, False
+    if formatted:
+        used = len(_document_block(source, []))
     for page in source["pages"]:
         text = page["text"]
         if not text.strip():
             continue
+        if formatted:
+            used += len(f"[page {page['number']}] ") + int(bool(kept))
         room = budget - used
         if room <= 0:
             trimmed = True
             break
         if len(text) > room:
             trimmed = True
+            if formatted:
+                room -= len(PAGE_CUT)
             if room < MIN_PAGE_FRAGMENT:
                 break
             cut = text[:room].rstrip()
-            kept.append({**page, "text": cut + PAGE_CUT})
-            used += len(cut)
+            if cut:
+                kept.append({**page, "text": cut + PAGE_CUT})
             break
         kept.append(page)
         used += len(text)
@@ -1018,23 +1024,10 @@ def general_document_messages(request: str, sources: list[dict],
     for source in sources or []:
         separator = 2 if blocks else 0
         available = max(0, remaining - separator)
-        pages, _trimmed = bounded_pages(source, available)
+        pages, _trimmed = bounded_pages(source, available, formatted=True)
         if not pages:
             continue
         block = _document_block(source, pages)
-        if len(block) > available:
-            # Include page labels and the truncation marker in the fit.
-            # Rebuild after each cut because a whole page can disappear.
-            while len(block) > available and pages:
-                budget_left = sum(len(p["text"]) for p in pages)
-                excess = len(block) - available
-                pages, _trimmed = bounded_pages(
-                    source, max(0, budget_left - excess - len(PAGE_CUT)))
-                block = _document_block(source, pages) if pages else ""
-            if not pages:
-                continue
-        if len(block) > available:
-            continue
         blocks.append(block)
         if scope is not None:
             scope["included"].append({**source, "pages": pages})
@@ -1049,18 +1042,18 @@ def general_document_messages(request: str, sources: list[dict],
         if user.get("role") != "user" or reply.get("role") != "assistant":
             continue
         question, answer = _message_body(user), _message_body(reply)
-        if not question or not answer:
+        if not question.strip() or not answer.strip():
             continue
         exchange = f"user: {question}\n\nassistant: {answer}"
         cost = len(exchange) + (2 if exchanges else 0)
         if cost > room:
+            if scope is not None:
+                scope["history_omitted"] = True
             break
         exchanges.append(exchange)
         room -= cost
     if exchanges:
         blocks.append(prefix + "\n\n".join(reversed(exchanges)) + suffix)
-    if scope is not None:
-        scope["history_omitted"] = len(exchanges) * 2 != len(history)
     system = ("You write a document on a person's own computer.\n\n"
               + UNTRUSTED_NOTE + "\n\n" + GENERAL_SCHEMA)
     user = "\n\n".join([f"The person asked for: {request.strip()}", *blocks])
@@ -1804,6 +1797,7 @@ def prompt_scope(prepared, included, *, report_id=None, history_omitted=False):
         sid = source["source_id"]
         pages = supplied.get(sid, [])
         original = {p["number"]: p["text"] for p in source["pages"] if p["text"].strip()}
+        pages = [p for p in pages if p["number"] in original and p["text"].strip()]
         seen = {p["number"] for p in pages}
         omitted = sorted(original.keys() - seen)
         fragments = []
@@ -1832,7 +1826,7 @@ def prompt_scope(prepared, included, *, report_id=None, history_omitted=False):
     for item in prepared.skipped if prepared else []:
         rows.append({"source_id": item.get("source_id"), "skipped": True,
                      "role": "reference" if report_id else "source"})
-        warnings.append(f"{item['filename']} was skipped.")
+        warnings.append(f"{item.get('filename', 'a file')} was skipped.")
     return {"sources": rows, "history_omitted": history_omitted,
             "warning": ("Limited input. " + " ".join(warnings)) if warnings else ""}
 

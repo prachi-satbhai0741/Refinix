@@ -323,6 +323,19 @@ class TestActionIdentity(Base):
             result = reply.call_args.args[0]
             self.assertEqual((result["path"], result["lines"]), (name, [expected]))
 
+    def test_stop_after_valid_reply_closes_job_and_attempt(self):
+        def stop(messages, cancel, *args, **kwargs):
+            cancel.set()
+            return self.reply([("limits.py", REPAIRED)]), False
+
+        with patch.object(self.c.code, "_ask_model", side_effect=stop), self.assertRaises(CodeError) as caught:
+            self.c.code.propose(self.repo_id, "fix", ["limits.py"], execution_target=TARGET_LOCAL)
+        self.assertEqual(caught.exception.code, "cancelled")
+        for table in ("jobs", "attempts"):
+            self.assertEqual(self.c.conn.execute(f"SELECT state FROM {table}").fetchone()[0],
+                             "cancelled")
+        self.assertFalse(self.c.code._job_cancels)
+
     def test_stop_reaches_proposal(self):
         def stop(messages, cancel, *args, **kwargs):
             job = self.c.conn.execute("SELECT job_id FROM jobs WHERE state='running'").fetchone()
