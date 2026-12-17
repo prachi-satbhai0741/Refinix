@@ -73,11 +73,20 @@ class TestProvenance(unittest.TestCase):
         # The manifest records fixture content. The apparatus beside it is
         # not fixture content — and the exclusion is by path, so the package
         # markers INSIDE the code fixture are still recorded.
-        found = {str(p.relative_to(HERE)) for p in HERE.rglob("*")
+        found = {p.relative_to(HERE).as_posix() for p in HERE.rglob("*")
                  if p.is_file() and "__pycache__" not in p.parts
                  and p.name not in DESKTOP_METADATA
-                 and str(p.relative_to(HERE)) not in APPARATUS}
-        self.assertEqual(found - listed, set(), "unrecorded fixture files")
+                 and p.relative_to(HERE).as_posix() not in APPARATUS}
+        self.assertEqual(found, listed)
+
+    def test_rehash_emits_portable_keys_without_rewriting_the_manifest(self):
+        import runpy
+        helper = runpy.run_path(str(HERE / "rehash.py"))
+        names = set(helper["files"]())
+        self.assertIn("code/pumpcheck/pumpcheck/__init__.py", names)
+        self.assertFalse(any("\\" in name for name in names))
+        self.assertEqual({n for n in names if pathlib.PurePosixPath(n).name
+                          not in DESKTOP_METADATA}, set(self.manifest()["files"]))
 
     def test_the_pack_declares_itself_synthetic(self):
         manifest = self.manifest()

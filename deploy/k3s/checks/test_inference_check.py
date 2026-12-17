@@ -9,6 +9,7 @@ different copy of the code proves nothing about what ships.
 
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,7 @@ import unittest
 HERE = pathlib.Path(__file__).resolve().parent
 SCRIPT = HERE / "pod_inference_check.py"
 WRAPPER = HERE / "inference-in-pod.sh"
+HAS_TIMER = hasattr(signal, "SIGALRM") and hasattr(signal, "setitimer")
 # The stub shadows `backend.worker` only. `backend.contracts.profiles` is the
 # REAL registry: the profile the check resolves and revalidates is the whole
 # point of the check, so stubbing it would test a contract nothing ships.
@@ -65,7 +67,21 @@ def run_script(stream_body: str, *, reachable=True, deadline="20", expected="POD
                "AEGIS_CHECK_DEADLINE": deadline,
                "AEGIS_EXPECTED_ANSWER": expected,
                "PYTHONDONTWRITEBYTECODE": "1"}
-        return subprocess.run([sys.executable, str(SCRIPT)], env=env,
+        command = [sys.executable, str(SCRIPT)]
+        if not HAS_TIMER:
+            # Only the response checks are portable. Never use this harness
+            # for either real deadline assertion. Start in the stub directory.
+            command = [sys.executable, "-c", textwrap.dedent("""
+                from pathlib import Path
+                from unittest.mock import patch
+                from backend.worker import runtime
+                if Path(runtime.__file__).resolve() != Path("backend/worker/runtime.py").resolve():
+                    raise RuntimeError("expected the temporary runtime fixture")
+                from deploy.k3s.checks import pod_inference_check as check
+                with patch.object(check, "_arm"), patch.object(check, "_disarm"):
+                    raise SystemExit(check.main())
+            """)]
+        return subprocess.run(command, cwd=tmp, env=env,
                               capture_output=True, text=True, timeout=120)
 
 
@@ -128,6 +144,7 @@ class TestInferenceCheck(unittest.TestCase):
         self.assertEqual(result.returncode, EXIT_UNREACHABLE)
         self.assertIn("runtime unreachable", result.stdout)
 
+    @unittest.skipUnless(HAS_TIMER, "blocked reads require POSIX interval timers")
     def test_blocked_read_is_interrupted_by_the_deadline(self):
         """A blocking read must be cut off. A flag-setting timer cannot do this."""
         import time as _t
@@ -142,6 +159,7 @@ class TestInferenceCheck(unittest.TestCase):
         self.assertIn("deadline of 3", result.stdout)
         self.assertLess(elapsed, 30, f"the deadline did not interrupt: {elapsed:.1f}s")
 
+    @unittest.skipUnless(HAS_TIMER, "blocking probes require POSIX interval timers")
     def test_deadline_covers_the_initial_probe(self):
         with tempfile.TemporaryDirectory() as tmp:
             pkg = pathlib.Path(tmp) / "backend" / "worker"

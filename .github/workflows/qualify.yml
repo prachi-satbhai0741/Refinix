@@ -112,11 +112,18 @@ jobs:
           REFINIX_NATIVE_WINDOWS: ${{ matrix.lane == 'windows-x64' && '1' || '' }}
         run: |
           status=0
-          python -m unittest desktop.test_build desktop.test_update_methods \
-            desktop.test_qualify_control desktop.test_review_fixes \
-            desktop.test_engine_fetch backend.coordinator.test_windows_durability || status=1
+          python -m scripts.desktop_checks "${{ matrix.lane }}" || status=1
+          python -m unittest -v backend.coordinator.test_windows_durability \
+            backend.coordinator.test_credentials.CredentialManagerBackend || status=1
           if [ "${{ matrix.lane }}" = "windows-x64" ]; then
-            python -m unittest desktop.test_update_windows_native -v || status=1
+            # A disposable Windows lane must construct real links. Local
+            # machines without the privilege report a fixture skip instead.
+            python -m unittest -v backend.coordinator.test_ownership_admission.TestAliases \
+              backend.coordinator.test_repo_windows.TestLiveWindowsDevice \
+              backend.coordinator.test_engine.TestModelBytes.test_a_link_in_place_of_the_file_is_refused \
+              backend.coordinator.test_provisioning.TestImport.test_a_link_is_refused || status=1
+          elif [ "${{ matrix.lane }}" = "macos-arm64" ]; then
+            python -m unittest -v backend.coordinator.test_app_archive || status=1
           fi
           exit $status
 
@@ -183,7 +190,7 @@ jobs:
           # packages are built, as in the release workflow.
           python -m pip install --require-hashes -r scripts/requirements-release.lock
           python -m unittest desktop.test_deb_root backend.coordinator.test_updates_beta \
-            backend.coordinator.test_sandbox_local -q
+            backend.coordinator.test_sandbox_local -v
           sudo env REFINIX_QUALIFY_DISPOSABLE=1 GITHUB_SHA="$GITHUB_SHA" \
             "$RUNNER_TEMP/venv/bin/python" scripts/qualify_deb.py \
             --real "$Q/build-901"/refinix_*_amd64.deb --report "$Q/reports/deb-n.json"

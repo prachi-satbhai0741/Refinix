@@ -52,7 +52,7 @@ class SiteExportTests(unittest.TestCase):
                       (self.output / "docs.html").read_text(encoding="utf-8"))
         self.assertEqual((self.output / "assets/intro video.mp4").read_bytes(), self.video)
         self.assertEqual((self.output / "CNAME").read_text(), "refinix.runs-on.dev\n")
-        self.assertEqual({str(p.relative_to(self.output)) for p in self.output.rglob("*")
+        self.assertEqual({p.relative_to(self.output).as_posix() for p in self.output.rglob("*")
                           if p.is_file()},
                          {"index.html", "docs.html", "site.css", "docs.css", "CNAME",
                           ".nojekyll", "assets/intro video.mp4", "assets/deity.png"})

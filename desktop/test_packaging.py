@@ -18,6 +18,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from html.parser import HTMLParser
 from pathlib import Path
 from unittest.mock import patch
 
@@ -48,6 +49,23 @@ def setup_module_namespace():
     finally:
         sys.path.remove(str(REPO / "desktop"))
     return namespace
+
+
+class TestDevelopmentFixture(unittest.TestCase):
+    def test_renderer_cases_are_created_only_by_the_fixture_module(self):
+        class Page(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                if tag in ("script", "img"):
+                    nodes.append((tag, dict(attrs)))
+
+        nodes = []
+        text = (REPO / "frontend/app/fixture.html").read_text(encoding="utf-8")
+        page = Page()
+        page.feed(text)
+        page.close()
+        self.assertEqual(nodes, [("script", {"type": "module", "src": "/fixture.js"})])
+        self.assertIn('<div id="cases"></div>', text)
+        self.assertEqual(text.split("</script>", 1)[1].strip(), "")
 
 
 class TestBundleContents(unittest.TestCase):

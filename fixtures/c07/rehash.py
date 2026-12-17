@@ -26,10 +26,11 @@ def files() -> dict:
     for path in sorted(HERE.rglob("*")):
         if not path.is_file() or "__pycache__" in path.parts:
             continue
-        if str(path.relative_to(HERE)) in APPARATUS:
+        name = path.relative_to(HERE).as_posix()
+        if name in APPARATUS:
             continue
         data = path.read_bytes()
-        out[str(path.relative_to(HERE))] = {
+        out[name] = {
             "sha256": hashlib.sha256(data).hexdigest(), "size_bytes": len(data)}
     return out
 

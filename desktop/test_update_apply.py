@@ -713,19 +713,36 @@ class TestProcesses(unittest.TestCase):
             lock = ownership.WorkspaceLock.for_database(database)
             self.assertIsNone(lock.acquire())
             system = ua.System()
-            child = system.spawn([sys.executable, "-c", "import time; time.sleep(5)"], {},
-                                 Path(folder) / "helper.log")
+            popen = subprocess.Popen
+            process = None
+
+            def capture(*args, **kwargs):
+                nonlocal process
+                process = popen(*args, **kwargs)
+                return process
+
             try:
+                with patch.object(ua.subprocess, "Popen", capture):
+                    child = system.spawn(
+                        [sys.executable, "-c", "import time; time.sleep(30)"], {},
+                        Path(folder) / "helper.log")
+                self.assertEqual(child["pid"], process.pid)
                 lock.release()
                 again = ownership.WorkspaceLock.for_database(database)
-                self.assertIsNone(again.acquire(), "the child kept the lock")
-                again.release()
-            finally:
-                os.kill(child["pid"], 9)
                 try:
-                    os.waitpid(child["pid"], 0)
-                except ChildProcessError:
-                    pass
+                    self.assertIsNone(again.acquire(), "the child kept the lock")
+                    self.assertIsNone(process.poll(), "helper exited before lock check")
+                finally:
+                    again.release()
+            finally:
+                lock.release()
+                if process is not None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
 
     def test_a_reused_pid_or_other_start_time_is_never_signalled(self):
         system = ua.System()

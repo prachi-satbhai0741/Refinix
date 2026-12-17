@@ -784,7 +784,8 @@ class TestModelBytes(AdapterBase):
         shutil.copyfile(self.weights, copy)
         components = self.components()
         self.weights.unlink()
-        self.weights.symlink_to(copy)
+        from fixtures.test_support import fixture_symlink
+        fixture_symlink(self.weights, copy)
         with self.assertRaises(runtime.RuntimeUnavailable) as caught:
             self.run_stream(self.backend(components=components))
         self.assertIn("not a regular file", str(caught.exception))

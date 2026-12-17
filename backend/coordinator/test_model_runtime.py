@@ -768,13 +768,19 @@ class TestFallbackBeforeTheAttempt(CoordinatorCase):
         self.assertNotIn(BIG, detail["attempts"][0]["model_json"] or "")
 
     def test_a_proposal_the_first_budget_cannot_hold_goes_to_the_next_model(self):
+        self._check_proposal_fallback(b"x = 1\n")
+
+    def test_proposal_fallback_preserves_crlf_input_identity(self):
+        self._check_proposal_fallback(b"x = 1\r\n")
+
+    def _check_proposal_fallback(self, original):
         for key in (f"llama.cpp|{GEMMA.id}", f"llama.cpp|{CODER.id}"):
             db.set_model_enabled(self.c.conn, key, True)
         outside = tempfile.TemporaryDirectory()
         self.addCleanup(outside.cleanup)
         project = Path(outside.name) / "project"
         project.mkdir()
-        (project / "a.py").write_text("x = 1\n")
+        (project / "a.py").write_bytes(original)
         repo_id = self.c.code.connect(str(project))["repo_id"]
         self.c.conn.execute("UPDATE repositories SET mode='full' WHERE repo_id=?", (repo_id,))
         self.c.conn.commit()
@@ -787,7 +793,7 @@ class TestFallbackBeforeTheAttempt(CoordinatorCase):
             return real_limit(messages, selection, profile)
 
         reply = json.dumps({"summary": "s", "edits": [{
-            "path": "a.py", "base_sha256": hashlib.sha256(b"x = 1\n").hexdigest(),
+            "path": "a.py", "base_sha256": hashlib.sha256(original).hexdigest(),
             "content": "x = 2\n"}]})
         with patch.object(code_service.CodeService, "_proposal_output_limit",
                           staticmethod(limit)), \
