@@ -217,17 +217,19 @@ def wait_for(job: Job, process: dict, seconds: float) -> int | None:
     None when the time ran out (the caller then ends the job)."""
     k = job.api["k"]
     deadline = time.monotonic() + seconds
-    while True:
-        left = max(0, int((deadline - time.monotonic()) * 1000))
-        result = k.WaitForSingleObject(process["handle"], min(left, 1000))
-        if result == WAIT_OBJECT_0:
-            break
-        if result != WAIT_TIMEOUT or left == 0:
-            return None
-    code = job.api["wintypes"].DWORD(0)
-    if not k.GetExitCodeProcess(process["handle"], ctypes.byref(code)):
-        raise _fail("GetExitCodeProcess")
-    k.CloseHandle(process["handle"])
+    try:
+        while True:
+            left = max(0, int((deadline - time.monotonic()) * 1000))
+            result = k.WaitForSingleObject(process["handle"], min(left, 1000))
+            if result == WAIT_OBJECT_0:
+                break
+            if result != WAIT_TIMEOUT or left == 0:
+                return None
+        code = job.api["wintypes"].DWORD(0)
+        if not k.GetExitCodeProcess(process["handle"], ctypes.byref(code)):
+            raise _fail("GetExitCodeProcess")
+    finally:
+        k.CloseHandle(process["handle"])
     while job.active():
         if time.monotonic() > deadline:
             return None
@@ -245,21 +247,28 @@ def registry_snapshot(winreg=None) -> dict | None:
         import winreg  # noqa: PLC0415
     try:
         key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY)
-    except OSError:
+    except FileNotFoundError:
         return None
     values = []
     with key:
+        info = winreg.QueryInfoKey(key)
+        if info[0]:
+            raise WindowsInstallError("Unexpected subkeys in the uninstall registration.")
         index = 0
         while True:
             try:
                 name, data, kind = winreg.EnumValue(key, index)
-            except OSError:
+            except OSError as exc:
+                if getattr(exc, "winerror", None) != 259:  # ERROR_NO_MORE_ITEMS
+                    raise
                 break
             if isinstance(data, bytes):
                 data = {"hex": data.hex()}
             values.append([name, data, kind])
             index += 1
-    return {"values": values}
+        if len(values) != info[1] or winreg.QueryInfoKey(key) != info:
+            raise WindowsInstallError("The uninstall registration changed while being read.")
+    return {"values": sorted(values, key=lambda value: value[0].casefold())}
 
 
 def registry_restore(snapshot: dict | None, winreg=None) -> None:
@@ -268,16 +277,18 @@ def registry_restore(snapshot: dict | None, winreg=None) -> None:
         import winreg  # noqa: PLC0415
     try:
         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY)
-    except OSError:
+    except FileNotFoundError:
         pass
-    if snapshot is None:
-        return
-    key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY)
-    with key:
-        for name, data, kind in snapshot["values"]:
-            if isinstance(data, dict) and "hex" in data:
-                data = bytes.fromhex(data["hex"])
-            winreg.SetValueEx(key, name, 0, kind, data)
+    if snapshot is not None:
+        key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY)
+        with key:
+            for name, data, kind in snapshot["values"]:
+                if isinstance(data, dict) and "hex" in data:
+                    data = bytes.fromhex(data["hex"])
+                winreg.SetValueEx(key, name, 0, kind, data)
+        snapshot = {"values": sorted(snapshot["values"], key=lambda value: value[0].casefold())}
+    if registry_snapshot(winreg) != snapshot:
+        raise WindowsInstallError("The uninstall registration was not restored exactly.")
 
 
 def registration_problem(snapshot: dict | None, version: str, app: Path) -> str | None:
@@ -308,8 +319,15 @@ def run_installer(setup: Path, app: Path, log: Path, *, job: Job,
     """Start the setup in `job`, record it, wait for the whole tree."""
     arguments = [*SETUP_ARGUMENTS, f"/DIR={app}", f"/LOG={log}"]
     process = start_in_job(job, setup, arguments, setup.parent)
-    if record is not None:
-        record({"pid": process["pid"], "job_limits": job.limits()})
+    try:
+        if record is not None:
+            record({"pid": process["pid"], "job_limits": job.limits()})
+    except BaseException:
+        try:
+            job.terminate()
+        finally:
+            job.api["k"].CloseHandle(process["handle"])
+        raise
     code = wait_for(job, process, seconds)
     if code is None:
         job.terminate()

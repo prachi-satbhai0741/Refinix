@@ -17,6 +17,26 @@ from desktop import lifecycle, refinix, shell, update_apply
 
 
 class TestDesktopReviewFixes(unittest.TestCase):
+    def test_signal_wakeup_setup_failure_closes_both_pipe_ends(self):
+        with (patch.object(sys, "platform", "linux"),
+              patch("os.pipe", return_value=(40, 41)),
+              patch("os.set_blocking"),
+              patch("signal.set_wakeup_fd", side_effect=ValueError),
+              patch("os.close") as close):
+            shell._stop_on_sigterm(Mock())()
+        self.assertEqual([call.args for call in close.call_args_list], [(41,), (40,)])
+
+    def test_signal_handler_failure_restores_previous_wakeup_fd_and_closes_pipe(self):
+        with (patch.object(sys, "platform", "linux"),
+              patch("os.pipe", return_value=(40, 41)),
+              patch("os.set_blocking"),
+              patch("signal.set_wakeup_fd", return_value=17) as wakeup,
+              patch("signal.signal", side_effect=ValueError),
+              patch("os.close") as close):
+            shell._stop_on_sigterm(Mock())()
+        self.assertEqual([call.args for call in wakeup.call_args_list], [(41,), (17,)])
+        self.assertEqual([call.args for call in close.call_args_list], [(41,), (40,)])
+
     def test_native_picker_keeps_original_slot_and_accounts_for_excess(self):
         app = Mock()
         app._current_chat.side_effect = ["original", "later"]
@@ -48,6 +68,7 @@ state = ownership.canonical_database(paths.select_root().database)
 helper = ua.attempt_folder(state, "interrupted") / "helper" / "Refinix"
 helper.mkdir(parents=True)
 (helper / "Refinix.exe").write_bytes(b"known-good helper fixture")
+ua._atomic_json(helper.parent / "helper-files.json", ua._helper_listing(helper))
 ua._atomic_json(ua.journal_file(state), {
     "update_id": "interrupted", "state": "installer_running",
     "from_version": "0.1.0-beta.901", "to_version": "0.1.0-beta.902",

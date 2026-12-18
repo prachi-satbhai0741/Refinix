@@ -179,6 +179,29 @@ class TestReuse(unittest.TestCase):
                                  store=self.store)
         self.assertTrue(found["reuse"])
 
+    def test_real_cli_reuses_recorded_number_and_checks_custom_output(self):
+        record = {**self.records[0], "bundle_build": 1, "source_commit": "c" * 40}
+        (self.store / "build-record-linux-x64.json").write_text(json.dumps(record))
+        args = ["--version", "0.1.0-internal.1", "--build-set", "bs-new",
+                "--source-commit", "c" * 40, "--out", str(self.store)]
+        inputs = {"input_digest": "d", "components": {
+            "shared_snapshot_digest": "s", "snapshot_digest": "s"}}
+        with patch.object(build, "detect_lane", return_value="linux-x64"), \
+                patch.object(build, "input_identity", return_value=inputs), \
+                patch.object(build, "prepare_engines") as prepare:
+            self.assertEqual(build.main(args), 0)
+            self.artifact.write_bytes(b"changed")
+            self.assertEqual(build.main(args), 1)
+            prepare.assert_not_called()
+
+    def test_a_mixed_package_set_is_never_reused(self):
+        extra = self.store / "unrelated.exe"
+        extra.write_bytes(b"another lane")
+        self.records[0]["artifacts"].append({"name": extra.name, "sha256": build.sha256_file(extra)})
+        found = build.find_reuse(self.records, lane="linux-x64", input_digest="d",
+                                 store=self.store)
+        self.assertFalse(found["reuse"])
+
     def test_a_missing_retained_artifact_is_never_reused(self):
         self.artifact.unlink()
         found = build.find_reuse(self.records, lane="linux-x64", input_digest="d",
@@ -631,6 +654,42 @@ class TestChannelsAndLabels(unittest.TestCase):
                             ("a" * 40, git("a" * 40, " M desktop/build.py"))):
             with self.subTest(source=source), self.assertRaises(build.BuildError):
                 build.check_release_checkout(source, run=run)
+
+    def test_public_inputs_must_match_commit_bytes(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / "frontend.json"
+            content = b"{}"
+            path.write_bytes(content)
+            oid = hashlib.sha1(b"blob 2\0" + content).hexdigest()
+            listing = f"100644 blob {oid}\tfrontend.json\0"
+            with patch.object(build, "REPO", root), \
+                    patch.object(packaging_plan, "snapshot_files", return_value=[path.name]):
+                def git(argv, **kwargs):
+                    return subprocess.CompletedProcess(argv, 0, listing, "")
+                build.check_release_inputs("linux-x64", "c" * 40, run=git)
+                path.write_bytes(b"[]")
+                with self.assertRaises(build.BuildError):
+                    build.check_release_inputs("linux-x64", "c" * 40, run=git)
+                listing = ""
+                with self.assertRaises(build.BuildError):
+                    build.check_release_inputs("linux-x64", "c" * 40, run=git)
+
+    def test_windows_sign_command_preserves_argv(self):
+        expected = [r"C:\Program Files\signtool.exe", "sign", "/n", "My publisher", "{file}"]
+        self.assertEqual(build.windows_sign_argv(json.dumps(expected)), expected)
+        if sys.platform == "win32":
+            self.assertEqual(build.windows_sign_argv(subprocess.list2cmdline(expected)), expected)
+        calls = []
+        with patch.dict(os.environ, {build.WINDOWS_SIGN_COMMAND: json.dumps(expected)}):
+            build.sign_windows_files(Path("folder with spaces"), run=calls.append)
+        self.assertEqual(calls, [expected[:-1] + [str(Path("folder with spaces/Refinix.exe"))]])
+
+    def test_release_entitlements_are_parseable_and_exact(self):
+        data = (DESKTOP / "macos/entitlements.plist").read_bytes()
+        self.assertEqual(plistlib.loads(data), {
+            "com.apple.security.cs.allow-unsigned-executable-memory": True})
 
     def test_the_mac_app_is_signed_inside_out_with_the_runtime_and_team_check(self):
         calls = []

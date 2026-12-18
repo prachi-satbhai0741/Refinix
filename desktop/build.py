@@ -181,7 +181,8 @@ def recorded_numbers(lane: str, records: list[dict], out_root: Path) -> list[int
     """Every build number already used for this lane, from records and local outputs."""
     numbers = []
     seen = list(records)
-    for path in Path(out_root).glob("*/build-record-*.json"):
+    for path in (*Path(out_root).glob("build-record-*.json"),
+                 *Path(out_root).glob("*/build-record-*.json")):
         try:
             seen.append(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError):
@@ -200,7 +201,7 @@ def recorded_numbers(lane: str, records: list[dict], out_root: Path) -> list[int
 
 
 def bundle_build(version: str, channel: str, explicit: int | None, lane: str,
-                 records: list[dict], out_root: Path) -> int:
+                 records: list[dict], out_root: Path, *, admit_new: bool = True) -> int:
     """The whole-number build (CFBundleVersion, Windows X.Y.Z.N), strictly increasing.
 
     Internal builds use the label's <n>. Every public build names a public
@@ -216,7 +217,7 @@ def bundle_build(version: str, channel: str, explicit: int | None, lane: str,
     elif explicit is not None and explicit != number:
         raise BuildError("--build-number must equal the label's number")
     used = recorded_numbers(lane, records, out_root)
-    if used and number <= max(used):
+    if admit_new and used and number <= max(used):
         raise BuildError(f"build number {number} is not above {max(used)}, the "
                          f"highest already recorded for {lane}; old bytes are never "
                          "relabelled")
@@ -538,7 +539,8 @@ def _artifact_problem(artifact, store: Path) -> str | None:
 
 
 def find_reuse(records: list[dict], *, lane: str, input_digest: str,
-               store: Path | None) -> dict | None:
+               store: Path | None, bundle_number: int | None = None,
+               source_commit: str | None = None) -> dict | None:
     """A previous build set this one may reuse, only if its bytes still exist.
 
     The record must list every artifact kind the lane produces, each with a
@@ -547,6 +549,9 @@ def find_reuse(records: list[dict], *, lane: str, input_digest: str,
     """
     for record in records:
         if record.get("lane") != lane or record.get("input_digest") != input_digest:
+            continue
+        if bundle_number is not None and (record.get("bundle_build") != bundle_number
+                                          or record.get("source_commit") != source_commit):
             continue
         if store is None:
             return {**record, "reuse": False,
@@ -558,11 +563,14 @@ def find_reuse(records: list[dict], *, lane: str, input_digest: str,
                     "reason": "the matching record lists no artifacts"}
         problems = [problem for problem in
                     (_artifact_problem(a, Path(store)) for a in artifacts) if problem]
-        names = [a.get("name", "") for a in artifacts if isinstance(a, dict)]
+        names = [a["name"] for a in artifacts
+                 if isinstance(a, dict) and isinstance(a.get("name"), str)]
         absent = [kind for kind in ARTIFACT_KINDS.get(lane, ())
                   if not any(str(n).endswith(kind) for n in names)]
         if absent:
             problems.append(f"no {', '.join(absent)} artifact recorded for {lane}")
+        if len(artifacts) != len(ARTIFACT_KINDS.get(lane, ())):
+            problems.append(f"unexpected artifact count for {lane}")
         if len(set(names)) != len(names):
             problems.append("an artifact is listed twice")
         if problems:
@@ -781,6 +789,31 @@ def check_release_checkout(source_commit: str | None, run=subprocess.run) -> Non
         raise BuildError("a release build needs a clean checkout (tracked files changed)")
 
 
+def check_release_inputs(lane: str, source_commit: str, run=subprocess.run) -> None:
+    """Compare every selected repository input to its committed blob, including ignored files."""
+    result = run(["git", "ls-tree", "-r", "-z", source_commit], cwd=str(REPO),
+                 capture_output=True, text=True, encoding="utf-8", check=False)
+    if result.returncode != 0:
+        raise BuildError("cannot enumerate committed release inputs")
+    blobs = {}
+    for entry in result.stdout.split("\0"):
+        if entry:
+            descriptor, path = entry.split("\t", 1)
+            mode, kind, oid = descriptor.split()
+            if kind == "blob" and mode in ("100644", "100755"):
+                blobs[path] = oid
+    for relative in packaging_plan.snapshot_files(lane):
+        path = REPO / relative
+        oid = blobs.get(relative)
+        if not oid or path.is_symlink() or not path.is_file():
+            raise BuildError(f"release input is not a committed regular file: {relative}")
+        content = path.read_bytes()
+        algorithm = "sha256" if len(oid) == 64 else "sha1"
+        blob = f"blob {len(content)}\0".encode("ascii") + content
+        if hashlib.new(algorithm, blob).hexdigest() != oid:
+            raise BuildError(f"release input differs from the designated commit: {relative}")
+
+
 def codesign_file(path: Path, identity: str, *, entitlements: Path | None = None,
                   run=None) -> None:
     run = run or _check
@@ -990,7 +1023,8 @@ def build_windows(args, work: Path, identity_file: Path, staged: Path,
                f"/DVersionInfo={release.parse(args.version).windows(args.bundle_build)}"]
     if args.signed["signing"] == "authenticode":
         # Inno signs the setup and its uninstaller with the same signer.
-        template = os.environ[WINDOWS_SIGN_COMMAND].replace("{file}", "$f")
+        template = subprocess.list2cmdline(windows_sign_argv(os.environ[WINDOWS_SIGN_COMMAND]))
+        template = template.replace("{file}", "$f")
         command += [f"/Srefinix={template}", "/DSignTool=refinix"]
     _check(command + [str(DESKTOP / "windows" / "refinix.iss")])
     setup = Path(args.out) / f"{base}.exe"
@@ -1001,14 +1035,45 @@ def build_windows(args, work: Path, identity_file: Path, staged: Path,
     return [setup]
 
 
+def windows_sign_argv(template: str) -> list[str]:
+    """A JSON argv array or the legacy Windows command line, decoded as Windows sees it."""
+    if template.lstrip().startswith("["):
+        try:
+            argv = json.loads(template)
+        except ValueError as exc:
+            raise BuildError("invalid Windows sign command JSON") from exc
+    else:
+        # CommandLineToArgvW implements Windows quote/backslash rules, including
+        # paths containing spaces and quoted subjects.
+        import ctypes
+        from ctypes import wintypes
+        parse = ctypes.windll.shell32.CommandLineToArgvW
+        parse.argtypes = (wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int))
+        parse.restype = ctypes.POINTER(wintypes.LPWSTR)
+        free = ctypes.windll.kernel32.LocalFree
+        free.argtypes = (ctypes.c_void_p,)
+        free.restype = ctypes.c_void_p
+        count = ctypes.c_int()
+        parts = parse(template.strip(), ctypes.byref(count))
+        if not parts:
+            raise BuildError("invalid Windows sign command")
+        try:
+            argv = [parts[i] for i in range(count.value)]
+        finally:
+            free(parts)
+    if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv) \
+            or not argv[0] or argv.count("{file}") != 1:
+        raise BuildError("Windows sign command needs an argv array with one {file} argument")
+    return argv
+
+
 def sign_windows_files(onedir: Path, run=None) -> list[str]:
     """Authenticode on Refinix's own program before the file list is written."""
     run = run or _check
     template = os.environ[WINDOWS_SIGN_COMMAND]
     signed = []
     for path in [onedir / "Refinix.exe"]:
-        import shlex  # noqa: PLC0415
-        run([part.replace("{file}", str(path)) for part in shlex.split(template, posix=False)])
+        run([part.replace("{file}", str(path)) for part in windows_sign_argv(template)])
         signed.append(path.name)
     return signed
 
@@ -1385,6 +1450,8 @@ def main(argv=None) -> int:
     parser.add_argument("--version", required=True)
     parser.add_argument("--build-set", required=True)
     parser.add_argument("--out", type=Path, default=REPO / "desktop" / "out")
+    parser.add_argument("--record-root", type=Path, default=REPO / "desktop" / "out",
+                        help="additional local build record history for number admission")
     parser.add_argument("--records", type=Path, default=DESKTOP / "build-sets.json")
     parser.add_argument("--store", type=Path, help="folder holding retained artifacts")
     parser.add_argument("--cache", type=Path,
@@ -1433,6 +1500,7 @@ def main(argv=None) -> int:
             # Signed or not, a public build is the designated commit's bytes.
             if not args.scratch:
                 check_release_checkout(args.source_commit)
+                check_release_inputs(lane, args.source_commit)
             publishable = not args.scratch
         args.signed = release_signing(lane, args.signing)
         args.notarization = None
@@ -1441,7 +1509,7 @@ def main(argv=None) -> int:
         records = (json.loads(args.records.read_text(encoding="utf-8"))
                    if args.records.is_file() else [])
         args.bundle_build = bundle_build(args.version, args.channel, args.build_number,
-                                         lane, records, REPO / "desktop" / "out")
+                                         lane, records, args.out, admit_new=False)
         capability = install_capability(
             lane, args.channel, args.install_capability, args.qualification_evidence,
             maturity_of(args.version, args.channel),
@@ -1452,8 +1520,19 @@ def main(argv=None) -> int:
             channel=args.channel, version=args.version, capability=capability,
             signing=args.signed["signing"], publisher=args.signed["publisher"],
             publishable=publishable)
+        local_record = args.out / f"build-record-{lane}.json"
         reuse = find_reuse(records, lane=lane, input_digest=inputs["input_digest"],
-                           store=args.store)
+                           store=args.store, bundle_number=args.bundle_build,
+                           source_commit=args.source_commit)
+        if not reuse or not reuse.get("reuse"):
+            if local_record.is_file():
+                local = json.loads(local_record.read_text(encoding="utf-8"))
+                reuse = find_reuse([local], lane=lane, input_digest=inputs["input_digest"],
+                                   store=args.out, bundle_number=args.bundle_build,
+                                   source_commit=args.source_commit) or reuse
+        if not (reuse and reuse.get("reuse") and not args.rebuild_reason):
+            for record_root in {args.record_root, args.out}:
+                bundle_build(args.version, args.channel, args.build_number, lane, records, record_root)
         plan = {"lane": lane, "input_digest": inputs["input_digest"],
                 "shared_snapshot_digest": inputs["components"]["shared_snapshot_digest"],
                 "snapshot_digest": inputs["components"]["snapshot_digest"],

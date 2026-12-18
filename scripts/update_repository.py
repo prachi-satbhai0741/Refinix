@@ -879,7 +879,10 @@ def withdraw(keys_dir: Path, repo: Path, *, lane: str, pointer: str, to_version:
     if feed.staged_targets_version() is not None:
         raise PublishError("advance the staged targets before withdrawing")
     current = feed.current_targets_version()
-    targets = feed.load("targets", current).signed
+    root = feed.root()
+    current_metadata = feed.load("targets", current)
+    _verify_role(root, current_metadata, "targets")
+    targets = current_metadata.signed
     name = f"beta/{lane}/{pointer}"
     if name not in targets.targets:
         raise PublishError(f"{name} has never been published")
@@ -890,14 +893,43 @@ def withdraw(keys_dir: Path, repo: Path, *, lane: str, pointer: str, to_version:
     maturity = candidates[0]["maturity"]
     if not release.pointer_allows(pointer, maturity, "beta"):
         raise PublishError(f"{pointer} cannot name a {maturity} build")
-    old = targets.targets[name]
-    stored = feed.targets_dir / "beta" / lane / f"{old.hashes['sha256']}.{pointer}"
-    latest = json.loads(stored.read_bytes())
-    latest.update({"version": to_version, "maturity": maturity,
-                   "public_build": candidates[0].get("public_build"),
-                   "build_set": candidates[0].get("build_set"),
-                   "payloads": {p["format"]: p["name"] for p in candidates},
-                   "notes": f"The newer version was withdrawn; {to_version} is offered."})
+    expected = {"version": to_version, "maturity": maturity, "channel": "beta",
+                "lane": lane, "public_build": candidates[0].get("public_build"),
+                "build_set": candidates[0].get("build_set"),
+                "payloads": {p["format"]: p["name"] for p in candidates}}
+    compatibility = {"min_os", "schema_version", "engine_release", "prerequisites",
+                     "qualified_migrations"}
+    latest = None
+    # Retain the historical, authenticated pointer itself. A package target
+    # alone does not record all of the compatibility contract.
+    for version in feed._versions("targets"):
+        if version >= current:
+            break
+        historical = feed.load("targets", version)
+        try:
+            _verify_role(root, historical, "targets")
+        except PublishError:
+            continue
+        info = historical.signed.targets.get(name)
+        if info is None:
+            continue
+        stored = feed.targets_dir / "beta" / lane / f"{info.hashes['sha256']}.{pointer}"
+        try:
+            data = stored.read_bytes()
+            info.verify_length_and_hashes(data)
+            previous = json.loads(data)
+        except Exception:  # unavailable or invalid historical evidence
+            continue
+        if (isinstance(previous, dict) and compatibility <= previous.keys()
+                and all(previous.get(k) == v for k, v in expected.items())
+                and all(historical.signed.targets.get(p["name"]) is not None
+                        and historical.signed.targets[p["name"]].to_dict()
+                        == targets.targets[p["name"]].to_dict() for p in candidates)):
+            latest = previous
+            break
+    if latest is None:
+        raise PublishError(f"missing authenticated historical pointer for {to_version} ({lane})")
+    latest["notes"] = f"The newer version was withdrawn; {to_version} is offered."
     data = (json.dumps(latest, indent=2, sort_keys=True) + "\n").encode("utf-8")
     feed.write_new(feed.targets_dir / "beta" / lane / f"{_sha256(data)}.{pointer}", data)
     targets.targets[name] = TargetFile.from_data(name, data, ["sha256"])

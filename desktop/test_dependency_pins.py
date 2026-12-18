@@ -117,6 +117,21 @@ class TestPinsStayInStep(unittest.TestCase):
                     self.assertTrue(hashes, "at least one --hash=sha256")
                     self.assertTrue(all(len(h) == 64 for h in hashes))
 
+    def test_local_macos_setup_uses_the_packaging_lock_set(self):
+        from desktop import packaging_plan
+        setup = (REPO / "desktop/setup-macos.command").read_text().replace("\\\n", " ")
+        required = set(packaging_plan.LANES["macos-arm64"].locks)
+        commands = setup.splitlines()
+        imports, = [line for line in commands if "import psutil," in line]
+        for dependency in ("tuf.api.metadata", "tuf.ngclient", "securesystemslib", "urllib3"):
+            self.assertIn(dependency, imports)
+        self.assertLess(setup.index("codesign --verify"), setup.index("System().swap"))
+        self.assertNotIn('rm -rf -- "$REFINIX_REPO/desktop/build" "$REFINIX_REPO/desktop/dist', setup)
+        for marker in (" -m pip --isolated --disable-pip-version-check download ", "--no-index"):
+            command, = [cmd for cmd in commands if marker in cmd]
+            self.assertEqual(set(re.findall(r"-r ([\w./-]+)", command)), required)
+            self.assertIn("--require-hashes", command)
+
     def test_a_declaration_only_bump_is_caught(self):
         """The failure this file exists for, reproduced on a copy."""
         import tempfile

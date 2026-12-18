@@ -29,6 +29,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # Where each method's program lives once installed.
@@ -187,6 +188,33 @@ def windows_install_root(environ=None) -> Path | None:
     return Path(local) / "Programs" / "Refinix" if local else None
 
 
+def _check_space(*allocations):
+    """Combine simultaneous copies on each destination filesystem."""
+    from backend.coordinator.updates import INSTALL_MARGIN
+
+    volumes = {}
+    for path, size in allocations:
+        while not path.exists():
+            if path == path.parent:
+                raise MethodError("disk", f"Cannot locate the volume for {path}.")
+            path = path.parent
+        device = path.stat().st_dev
+        total = volumes.get(device, (path, 0))[1] + size
+        volumes[device] = (path, total)
+    for path, size in volumes.values():
+        if shutil.disk_usage(path).free < size + INSTALL_MARGIN:
+            raise MethodError("disk", f"There is too little space for the update on {path}.")
+
+
+def _copy_verified(record, target):
+    from backend.coordinator.recovery import _copy_durably
+
+    try:
+        _copy_durably(Path(record["package"]), target, expected_sha256=record["sha256"])
+    except ValueError as exc:
+        raise MethodError("changed", "The package changed while it was copied.") from exc
+
+
 class WindowsSetup(Method):
     name = "windows-setup"
 
@@ -201,8 +229,6 @@ class WindowsSetup(Method):
             return None, ("Refinix can update itself only when it was installed for this "
                           f"account by its setup program, in {expected}. This copy runs "
                           f"from {running}.")
-        if not os.access(expected.parent, os.W_OK):
-            return None, f"Refinix cannot write to {expected.parent}."
         try:
             if os.path.splitdrive(os.path.realpath(expected))[0].lower() != \
                     os.path.splitdrive(os.path.realpath(service.data_root))[0].lower():
@@ -213,11 +239,22 @@ class WindowsSetup(Method):
         return expected, None
 
     def prepare(self, verified, update_id, destination):
+        from backend.coordinator.updates import _database_bytes, _tree_bytes
+
+        install, reason = self.location()
+        if reason:
+            raise MethodError("install_unavailable", reason)
+        data = self.service.data_root
+        _check_space((destination, Path(verified["package"]).stat().st_size),
+                     (data, _database_bytes(data)), (install, _tree_bytes(install)))
+        try:
+            with tempfile.NamedTemporaryFile(dir=install.parent):
+                pass
+        except OSError as exc:
+            raise MethodError("install_unavailable", f"Cannot write to {install.parent}.") from exc
         destination.mkdir(parents=True, exist_ok=False, mode=0o700)
         setup = destination / "setup.exe"
-        shutil.copyfile(verified["package"], setup)
-        if _sha256(setup) != verified["sha256"]:
-            raise MethodError("changed", "The setup program changed while it was copied.")
+        _copy_verified(verified, setup)
         publisher = self.service.expected_publisher()
         if publisher:
             problem = self.service._authenticode(setup, publisher)
@@ -298,10 +335,10 @@ def write_admission_request(folder: Path, verified: dict, evidence: Path) -> Pat
         _private_dir(target_dir)
     (target_dir / f"{hashlib.sha256(latest).hexdigest()}.{Path(pointer).name}") \
         .write_bytes(latest)
-    shutil.copyfile(verified["package"], folder / PACKAGE_FILE)
+    _copy_verified(verified, folder / PACKAGE_FILE)
     recovery = verified.get("recovery")
     if recovery:
-        shutil.copyfile(recovery["package"], folder / RECOVERY_FILE)
+        _copy_verified(recovery, folder / RECOVERY_FILE)
     request = {"pointer": pointer, "target": verified["target"],
                "recovery_target": recovery["target"] if recovery else None,
                "versions": roles}
@@ -362,6 +399,14 @@ class DebPackage(Method):
                                              "and download again, or use a bundle that "
                                              "includes it.")
         evidence = Path(verified["package"]).parent / "evidence"
+        from backend.coordinator.updates import _database_bytes, _tree_bytes
+
+        data = self.service.data_root
+        keep = data / "updates" / "recovery-packages"
+        recovery = verified["recovery"]
+        retained = Path(recovery["package"]).stat().st_size
+        request = Path(verified["package"]).stat().st_size + retained + _tree_bytes(evidence)
+        _check_space((destination, request), (keep, retained), (data, _database_bytes(data)))
         folder = write_admission_request(destination, verified, evidence)
         answer = self.service._privileged("--deb-admit", folder)
         admitted = answer.get("admission")
@@ -369,12 +414,10 @@ class DebPackage(Method):
             raise MethodError("privileged", "The administrator step returned no admission.")
         # The unprivileged side keeps the manual recovery copy; root never
         # writes the person's data.
-        keep = self.service.data_root / "updates" / "recovery-packages"
         keep.mkdir(parents=True, exist_ok=True, mode=0o700)
-        recovery = verified["recovery"]
         copy = keep / Path(recovery["target"]).name
         if not copy.is_file() or _sha256(copy) != recovery["sha256"]:
-            shutil.copyfile(recovery["package"], copy)
+            _copy_verified(recovery, copy)
         (keep / f"{copy.name}.sha256").write_text(f"{recovery['sha256']}  {copy.name}\n",
                                                   encoding="utf-8")
         return {"incoming": str(folder), "admission": admitted, "build_set": None,
