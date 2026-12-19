@@ -29,12 +29,15 @@ print 'Building the app; detailed output is saved in desktop/build.log.'
 rm -rf -- "$REFINIX_REPO/desktop/build"
 mkdir -p "$REFINIX_REPO/desktop/dist"
 candidate="$(mktemp -d "$REFINIX_REPO/desktop/dist/.candidate.XXXXXXXX")"
+trap 'rm -rf -- "$candidate"' EXIT
 if ! "$REFINIX_ENV" desktop/setup_py2app.py py2app \
   --bdist-base "$REFINIX_REPO/desktop/build" --dist-dir "$candidate" > desktop/build.log 2>&1; then
   tail -n 50 desktop/build.log
   exit 1
 fi
 /usr/bin/codesign --verify --deep --strict "$candidate/Refinix.app"
+# From here on the candidate may contain the previous app after an atomic swap.
+trap - EXIT
 "$REFINIX_ENV" - "$candidate/Refinix.app" <<'PY'
 from pathlib import Path
 import sys

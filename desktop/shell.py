@@ -993,20 +993,32 @@ def _stop_on_sigterm(app: "DesktopApp"):
     read_end = write_end = previous_fd = None
     previous_handler = _signal.getsignal(_signal.SIGTERM)
     handler_installed = False
+    watcher_started = False
+    closed = False
 
     def close():
+        nonlocal closed
+        if closed:
+            return
+        closed = True
         try:
             if previous_fd is not None:
                 _signal.set_wakeup_fd(previous_fd)
-            if handler_installed:
-                _signal.signal(_signal.SIGTERM, previous_handler)
+        except (ValueError, OSError, AttributeError):
+            pass
         finally:
             try:
-                if write_end is not None:
-                    _os.close(write_end)
+                if handler_installed:
+                    _signal.signal(_signal.SIGTERM, previous_handler)
+            except (ValueError, OSError, AttributeError):
+                pass
             finally:
-                if read_end is not None:
-                    _os.close(read_end)
+                try:
+                    if write_end is not None:
+                        _os.close(write_end)
+                finally:
+                    if read_end is not None and not watcher_started:
+                        _os.close(read_end)
 
     try:
         read_end, write_end = _os.pipe()
@@ -1019,18 +1031,26 @@ def _stop_on_sigterm(app: "DesktopApp"):
         return lambda: None
 
     def watch():
-        while True:
-            try:
-                data = _os.read(read_end, 64)
-            except OSError:
-                return
-            if not data:
-                return
-            if _signal.SIGTERM in data:
-                app.terminate()
-                return
+        try:
+            while True:
+                try:
+                    data = _os.read(read_end, 64)
+                except OSError:
+                    return
+                if not data:
+                    return
+                if _signal.SIGTERM in data:
+                    app.terminate()
+                    return
+        finally:
+            _os.close(read_end)
 
-    threading.Thread(target=watch, daemon=True, name="refinix-sigterm").start()
+    try:
+        threading.Thread(target=watch, daemon=True, name="refinix-sigterm").start()
+        watcher_started = True
+    except (RuntimeError, OSError):
+        close()
+        return lambda: None
     return close
 
 

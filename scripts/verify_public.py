@@ -6,7 +6,7 @@ and download page, and:
 
 * with --expect-site (a checkout of the website commit that was deployed),
   requires the live `index.html` and `release.json` to be exactly that
-  commit's â€” a CDN still serving the previous page fails;
+  commit's — a CDN still serving the previous page fails;
 * downloads `SHA256SUMS` and every file the release lists, anonymously,
   following redirects only over HTTPS, and requires each file's size and
   SHA-256 to match both `release.json` and `SHA256SUMS`;

@@ -900,11 +900,11 @@ def withdraw(keys_dir: Path, repo: Path, *, lane: str, pointer: str, to_version:
     compatibility = {"min_os", "schema_version", "engine_release", "prerequisites",
                      "qualified_migrations"}
     latest = None
-    # Retain the historical, authenticated pointer itself. A package target
+    # Retain the newest historical, authenticated pointer itself. A package target
     # alone does not record all of the compatibility contract.
-    for version in feed._versions("targets"):
+    for version in reversed(feed._versions("targets")):
         if version >= current:
-            break
+            continue
         historical = feed.load("targets", version)
         try:
             _verify_role(root, historical, "targets")

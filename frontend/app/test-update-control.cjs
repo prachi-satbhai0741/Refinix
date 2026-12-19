@@ -152,6 +152,29 @@ test('rapid clicks share one request across Settings and the header, and retry a
   }
 });
 
+test('both update controls describe the cancellation while its request is pending', async () => {
+  for (const [label, state, path, message] of [
+    ['Cancel download', STATES.downloading, '/v1/updates/cancel', 'Cancelling the download…'],
+    ['Cancel prepared update', STATES.ready, '/v1/updates/cancel-install', 'Cancelling the prepared update…'],
+  ]) {
+    for (const id of ['c-updates-actions', 'update-popover-actions']) {
+      const p = updatePage(state);
+      const click = p.el(id).children.find(b => b.textContent === label).onclick;
+      const request = click();
+      assert.equal(p.requests.length, 1);
+      assert.equal(p.requests[0].path, path);
+      assert.equal(p.text('update-popover-state'), message);
+      assert.equal(p.el('update-toggle').getAttribute('aria-label'), `Updates: ${message}`);
+      assert.ok(p.text('c-updates-facts').includes(message));
+      assert.deepEqual(buttons(p, 'c-updates-actions'), []);
+      assert.deepEqual(buttons(p, 'update-popover-actions'), ['Later']);
+      p.requests[0].reply({});
+      await request;
+      assert.equal(p.run('updateBusy'), '');
+    }
+  }
+});
+
 test('rapid import clicks open one chooser and cancellation allows retry', async () => {
   let count = 0, reply;
   const p = updatePage({}, { choose_update_bundle() {
