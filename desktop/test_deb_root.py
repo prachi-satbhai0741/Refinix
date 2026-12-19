@@ -42,6 +42,7 @@ class FakeDpkg:
         self.extra_plan = []
         self.fields = {}
         self.fail_install = False
+        self.fail_triggers = False
         self.calls = []
 
     def version_of(self, deb: Path) -> str:
@@ -94,8 +95,11 @@ class FakeDpkg:
         elif argv[:2] == ["dpkg", "--configure"]:
             self.status["refinix"][0] = "install ok installed"
         elif argv[:2] == ["dpkg", "--triggers-only"]:
-            for name in argv[2:]:
-                self.status[name][0] = "install ok installed"
+            if self.fail_triggers:
+                code = 1
+            else:
+                for name in argv[2:]:
+                    self.status[name][0] = "install ok installed"
         else:
             raise AssertionError(f"unexpected command {argv}")
         return subprocess.CompletedProcess(argv, code, out, "")
@@ -337,6 +341,26 @@ class TestRecovery(Base):
         code, answer = self.step("--deb-recover", folder)
         self.assertEqual(answer["state"], "to")
         self.assertIn(["dpkg", "--triggers-only", "desktop-file-utils"], self.dpkg.calls)
+
+    def test_blocked_trigger_recovery_retries_after_repair(self):
+        folder = self.admitted()
+        self.step("--deb-install", folder)
+        for operation, expected in (("--deb-recover", "to"), ("--deb-rollback", "from")):
+            with self.subTest(operation=operation):
+                self.dpkg.status["desktop-file-utils"][0] = "install ok triggers-pending"
+                self.dpkg.fail_triggers = True
+                self.assertEqual(self.step(operation, folder)[1]["state"], "blocked")
+                self.dpkg.fail_triggers = False
+                calls = list(self.dpkg.calls)
+                self.ctx.environ = {"PKEXEC_UID": str(os.getuid() + 1)}
+                try:
+                    self.assertEqual(self.step(operation, folder)[1]["code"], "not_admitted")
+                    self.assertEqual(self.dpkg.calls, calls)
+                finally:
+                    self.ctx.environ = {"PKEXEC_UID": str(os.getuid())}
+                self.assertEqual(self.step(operation, folder)[1]["state"], expected)
+        self.assertEqual(self.step("--deb-rollback", folder)[1]["state"], "from")
+        self.assertEqual(self.step("--deb-recover", folder)[1]["state"], "from")
 
     def test_rollback_reinstalls_exactly_the_recorded_previous_package(self):
         folder = self.admitted()

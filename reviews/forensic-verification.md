@@ -1,5 +1,9 @@
 # Offline verification ledger
 
+## Batch 3 · 18 December 2026
+
+[Clean LF verification](forensic-batch-3.md#clean-lf-verification) covers 2,404 Python and 261 Node outcomes on Windows. Reconciled totals were 2,590 passes, 75 skips and zero remaining failures or errors. The report includes patch identity, retries, 111 excluded methods and outstanding native evidence.
+
 ## PR 99 review
 
 17 December 2026 · Windows · Python 3.13.2 · Node 22.17.1 · local branch `yug`

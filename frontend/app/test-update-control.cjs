@@ -374,3 +374,33 @@ test('the Ubuntu package route prepares behind a password before Install appears
   p = updatePage({ ...STATES.verified, install_method: 'windows-setup' }, bridge);
   assert.ok(buttons(p, 'c-updates-actions').includes('Install and restart'));
 });
+
+test('a different offer supersedes a verified download in both controls', async () => {
+  const download = { state: 'verified', version: '2', target: 'old' };
+  for (const version of ['2', '3']) {
+    const offer = { version, target: 'new' };
+    const p = updatePage({ download, offer }, { install_update() {} });
+    assert.equal(p.run('updateView(lastStatus.updates).state'), 'available');
+    for (const id of ['c-updates-actions', 'update-popover-actions']) {
+      assert.ok(buttons(p, id).includes('Download ' + version));
+      assert.ok(!buttons(p, id).includes('Install and restart'));
+    }
+    const request = p.el('c-updates-actions').children.find(b => b.textContent.startsWith('Download')).onclick();
+    assert.equal(p.requests[0].path, '/v1/updates/download');
+    p.requests[0].reply({});
+    await request;
+  }
+  const ready = updatePage({ ...STATES.ready, offer: { version: '3' } });
+  assert.ok(buttons(ready, 'c-updates-actions').includes('Cancel prepared update'));
+  assert.ok(!buttons(ready, 'c-updates-actions').includes('Download 3'));
+});
+
+test('Ubuntu recovery package availability is independent of the data copy', () => {
+  for (const available of [true, false]) {
+    const p = updatePage({ kept: { previous_version: '1', previous_package: 'old.deb',
+      package_available: available, data_copy: 'backup', data_copy_bytes: 1048576 } });
+    const facts = p.text('c-updates-facts');
+    assert.match(facts, available ? /package available/ : /package missing/);
+    assert.match(facts, /Data copy.*1 MB/);
+  }
+});

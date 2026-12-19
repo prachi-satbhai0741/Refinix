@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from backend.coordinator import provisioning, recovery
+from backend.coordinator import install_methods, provisioning, recovery, updates
 
 REAL_FSYNC = os.fsync
 
@@ -56,6 +56,53 @@ class TestWindowsFlushRule(unittest.TestCase):
         with patch.object(provisioning.os, "fsync", windows_fsync):
             provisioning._durable_replace(self.source, target)
         self.assertEqual(target.read_bytes(), b"workspace bytes" * 1000)
+
+
+class TestPreparation(unittest.TestCase):
+    def test_replace_retries_only_transient_windows_locks(self):
+        locked = PermissionError()
+        locked.winerror = 32
+        with patch.object(recovery.time, "sleep"), patch.object(os, "replace") as replace:
+            replace.side_effect = [locked, None]
+            recovery.replace_with_retry(Path("a"), Path("b"))
+            self.assertEqual(replace.call_count, 2)
+            replace.reset_mock()
+            replace.side_effect = PermissionError()
+            with self.assertRaises(PermissionError):
+                recovery.replace_with_retry(Path("a"), Path("b"))
+            replace.assert_called_once()
+            replace.reset_mock()
+            replace.side_effect = locked
+            with self.assertRaises(PermissionError):
+                recovery.replace_with_retry(Path("a"), Path("b"))
+            self.assertEqual(replace.call_count, 5)
+
+    def test_failed_digest_preserves_the_retained_copy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source, target = Path(folder) / "new", Path(folder) / "old"
+            source.write_bytes(b"changed")
+            target.write_bytes(b"trusted")
+            with self.assertRaises(install_methods.MethodError):
+                install_methods._copy_verified({"package": source, "sha256": "0" * 64}, target)
+            self.assertEqual(target.read_bytes(), b"trusted")
+            self.assertEqual(set(Path(folder).iterdir()), {source, target})
+
+    def test_space_is_reserved_before_writing_or_requesting_admission(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            package = root / "package"
+            package.write_bytes(b"1234")
+            service = updates.UpdateService(root, schema_version=1)
+            verified = {"package": package, "recovery": {"package": package}}
+            for method in (install_methods.WindowsSetup(service), install_methods.DebPackage(service)):
+                with self.subTest(method=method.name), patch.object(
+                        method, "location", return_value=(root, None)), patch.object(
+                        install_methods.shutil, "disk_usage") as usage:
+                    usage.return_value.free = updates.INSTALL_MARGIN + 5
+                    with self.assertRaises(install_methods.MethodError) as caught:
+                        method.prepare(verified, "attempt", root / "incoming")
+                    self.assertEqual(caught.exception.code, "disk")
+                    self.assertEqual(list(root.iterdir()), [package])
 
 
 if __name__ == "__main__":

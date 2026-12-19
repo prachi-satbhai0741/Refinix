@@ -1,5 +1,7 @@
 # Release and desktop audit at cc5de37
 
+[Batch 3](forensic-batch-3.md) records the later source changes, offline regressions, deferred pairing work and native recovery gates. This chapter retains the original findings.
+
 This batch covers 22 prior records and two independent findings. Evidence is static except where noted. Paths in the table use C = backend/coordinator/, D = desktop/, S = scripts/, W = .github/workflows/, F = frontend/app/. All means Windows, Ubuntu and macOS. Gate denotes a proposed blocker for that lane, not a claim about any published build. Other items should be scheduled in their stated scope. Risk and effort are small (S), medium (M) or large (L) together unless differentiated. Confidence is high for the cited control flow. The interpretation notes qualify native behavior, reachability and counterevidence. Last column includes a required future binary test after the arrow.
 
 | ID | Original | Reassessed | Disposition | Evidence | Exposure | Action | Verification |

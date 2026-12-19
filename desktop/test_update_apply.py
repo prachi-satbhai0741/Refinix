@@ -594,6 +594,40 @@ class TestResume(Base):
 
 
 class TestLaunchGate(Base):
+    def test_interrupted_helper_copy_is_never_published_and_can_be_retried(self):
+        journal = self.prepared(hand_off=False)
+        owner = self.lock()
+        target = ua.attempt_folder(self.db, journal["update_id"]) / "helper" / "Refinix.app"
+        clone = self.system.clone
+        def interrupted(source, staged):
+            staged.mkdir()
+            (staged / "partial").write_text("interrupted")
+            raise OSError("copy interrupted")
+        try:
+            with patch.object(self.system, "clone", interrupted):
+                with self.assertRaises(OSError):
+                    ua.on_launch(owner, self.db, N, bundle=self.install, system=self.system)
+            self.assertFalse(target.exists())
+            self.assertEqual(self.journal()["resume_count"], 0)
+            self.assertEqual(self.system.spawned, [])
+            with patch.object(ua, "_flush_helper", side_effect=OSError("flush failed")):
+                with self.assertRaises(OSError):
+                    ua.on_launch(owner, self.db, N, bundle=self.install, system=self.system)
+            self.assertFalse(target.exists())
+            self.assertEqual(self.system.spawned, [])
+            # An incomplete directory left by a pre-existing helper is not reused.
+            target.mkdir(parents=True)
+            (target / "partial").write_text("legacy partial copy")
+            with patch.object(self.system, "clone", wraps=clone) as copied:
+                gate = ua.on_launch(owner, self.db, N, bundle=self.install, system=self.system)
+                copied.assert_called_once()
+            self.assertFalse(gate.proceed)
+            self.assertTrue(ua._valid_helper(target, "mac-app"))
+            self.assertFalse((target / "partial").exists())
+            self.assertEqual(self.journal()["resume_count"], 1)
+        finally:
+            owner.release()
+
     def test_unreadable_or_malformed_install_journals_block_without_changes(self):
         journal = self.prepared(hand_off=False)
         path = ua.journal_file(self.db)

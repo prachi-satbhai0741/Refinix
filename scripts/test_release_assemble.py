@@ -233,6 +233,23 @@ class TestRun(Base):
 
 
 class TestRecordFormat(unittest.TestCase):
+    def test_macos_floor_inherits_checks_only_from_identical_packages(self):
+        from scripts import qualify_macos
+        packages = [{"name": "app.zip", "sha256": "a", "size": 1},
+                    {"name": "app.dmg", "sha256": "b", "size": 2}]
+        earlier = qualification_record.build(
+            lane="macos-arm64", host={"macos": "15.0"}, packages=packages,
+            commit_tested=COMMIT, checks=[{"check": n, "passed": True}
+                for n in qualification_record.REQUIRED["macos-arm64"]
+                if n != qualify_macos.FLOOR_CHECK])
+        self.assertEqual(qualify_macos.partial_checks(earlier, packages, COMMIT), earlier["checks"])
+        for changed in ([{**packages[0], "sha256": "z"}, packages[1]], packages[:1],
+                        [{**packages[0], "embedded_identity_sha256": "z"}, packages[1]]):
+            with self.assertRaises(qualification_record.QualificationError):
+                qualify_macos.partial_checks(earlier, changed, COMMIT)
+        with self.assertRaises(qualification_record.QualificationError):
+            qualify_macos.partial_checks(earlier, packages, "d" * 40)
+
     def test_a_record_passes_only_with_every_required_check_passed(self):
         names = qualification_record.REQUIRED["windows-x64"]
         ok = qualification_record.build(

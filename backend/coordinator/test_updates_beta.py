@@ -460,6 +460,39 @@ class TestFreshness(Base):
         repository.advance(self.keys, self.feed, passphrases=PASS)
         self.assertIsNone(self.service().check()["offer"])
 
+    def test_withdraw_restores_historical_compatibility(self):
+        self.release("0.1.0-preview.1")
+        original = {"schema_version": 16, "min_os": "24.04", "engine_release": "b2",
+                    "qualified_migrations": [[15, 16]],
+                    "prerequisites": ["original"]}
+        self.release("0.1.0-preview.2", **original)
+        self.release("0.1.0-preview.3", schema_version=20, min_os="99.0",
+                     engine_release="b3", qualified_migrations=[], prerequisites=[])
+        repository.withdraw(self.keys, self.feed, lane="linux-x64", pointer="latest-preview.json",
+                            to_version="0.1.0-preview.2", passphrases=PASS)
+        repository.advance(self.keys, self.feed, passphrases=PASS)
+        feed = repository.Feed(self.feed)
+        current = feed.load("targets", feed.current_targets_version())
+        info = current.signed.targets["beta/linux-x64/latest-preview.json"]
+        path = feed.targets_dir / "beta/linux-x64" / (info.hashes["sha256"] + ".latest-preview.json")
+        restored = json.loads(path.read_bytes())
+        self.assertEqual({key: restored[key] for key in original}, original)
+        self.assertEqual(self.service().check()["offer"]["version"], "0.1.0-preview.2")
+        self.assertIsNone(self.service("0.1.0-preview.3").check()["offer"])
+
+    def test_withdraw_refuses_missing_historical_pointer(self):
+        self.release("0.1.0-preview.1")
+        feed = repository.Feed(self.feed)
+        metadata = feed.load("targets", feed.current_targets_version())
+        info = metadata.signed.targets["beta/linux-x64/latest-preview.json"]
+        old_pointer = feed.targets_dir / "beta/linux-x64" / (info.hashes["sha256"] + ".latest-preview.json")
+        self.release("0.1.0-preview.2")
+        old_pointer.unlink()
+        with self.assertRaisesRegex(repository.PublishError, "missing authenticated historical pointer"):
+            repository.withdraw(self.keys, self.feed, lane="linux-x64", pointer="latest-preview.json",
+                                to_version="0.1.0-preview.1", passphrases=PASS)
+        self.assertIsNone(feed.staged_targets_version())
+
     def test_rotating_online_keys_recovers_from_a_fast_forward_attack(self):
         self.release("0.1.0-preview.1")
         self.release("0.1.0-preview.2")

@@ -956,7 +956,7 @@ def recover(ctx: Context, request_path: str) -> dict:
     with RootLock(ctx):
         folder, record = _bound(ctx, request_path, uid)
         if record["state"] not in ("installing", "installed", "failed", "recovering",
-                                   "rolling_back", "rolled_back"):
+                                   "rolling_back", "rolled_back", "blocked"):
             raise RootError("state", f"This update is {record['state']}; there is nothing "
                                      "to recover.")
         offline_check(ctx, record, folder)
@@ -964,9 +964,13 @@ def recover(ctx: Context, request_path: str) -> dict:
             _only_ours_unfinished(ctx, record)
             status, dpkg_version = _versions_allowed(ctx, record)
             # The direction is the attempt's own, recorded before any dpkg step.
-            direction = record.get("direction") or (
-                "rollback" if record["state"] in ("rolling_back", "rolled_back")
-                else "install")
+            direction = record.get("direction")
+            if record["state"] in ("rolling_back", "rolled_back"):
+                direction = "rollback"
+            elif direction is None and record["state"] != "blocked":
+                direction = "install"
+            if direction not in ("install", "rollback"):
+                raise RootError("state", "The update has no reliable recovery direction.")
             # Already where this attempt was going: only unfinished triggers remain.
             arrived = _healthy_at(ctx, record["to_version" if direction == "install"
                                               else "from_version"]) is None
@@ -1007,7 +1011,7 @@ def rollback(ctx: Context, request_path: str) -> dict:
     with RootLock(ctx):
         folder, record = _bound(ctx, request_path, uid)
         if record["state"] not in ("installing", "installed", "failed", "recovering",
-                                   "rolling_back"):
+                                   "rolling_back", "rolled_back", "blocked"):
             raise RootError("state", f"This update is {record['state']}; there is nothing "
                                      "to go back from.")
         offline_check(ctx, record, folder)
@@ -1016,9 +1020,11 @@ def rollback(ctx: Context, request_path: str) -> dict:
             _versions_allowed(ctx, record)
             record = _write_record(folder, {**record, "state": "rolling_back",
                                             "direction": "rollback"})
-            _dpkg_install(ctx, folder / "recovery.deb")
-            _settle_triggers(ctx, record)
-            problem = _healthy_at(ctx, record["from_version"])
+            if _healthy_at(ctx, record["from_version"]) is not None:
+                _dpkg_install(ctx, folder / "recovery.deb")
+            still = _settle_triggers(ctx, record)
+            problem = (f"triggers still pending: {still}" if still else
+                       _healthy_at(ctx, record["from_version"]))
             record = _write_record(folder, {**record, "state": "rolled_back"
                                             if problem is None else "blocked",
                                             "problem": problem})

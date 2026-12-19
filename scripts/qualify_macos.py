@@ -43,6 +43,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,7 +79,6 @@ def host() -> dict:
 
 def packaged_identity(zip_path: Path) -> dict:
     """The build identity inside a downloaded ZIP, read without running it."""
-    import zipfile
     with zipfile.ZipFile(zip_path) as archive:
         return json.loads(archive.read("Refinix.app/Contents/Resources/refinix-build.json"))
 
@@ -107,6 +107,16 @@ def seal_check(app: Path, identity: dict) -> tuple[bool, str]:
     detail = run(["/usr/bin/codesign", "-dv", str(app)]).stderr
     signature = next((line for line in detail.splitlines()
                       if line.startswith("Signature=")), "")
+    if result.returncode == 0 and identity.get("signing") == "developer-id":
+        signed = run(["/usr/bin/codesign", "-d", "--entitlements", ":-", str(app)])
+        expected = {"com.apple.security.cs.allow-unsigned-executable-memory": True}
+        try:
+            actual = plistlib.loads(signed.stdout.encode("utf-8"))
+        except (ValueError, plistlib.InvalidFileException):
+            actual = None
+        if (signed.returncode != 0 or actual != expected
+                or actual["com.apple.security.cs.allow-unsigned-executable-memory"] is not True):
+            return False, "effective signed entitlements differ from the release policy"
     return result.returncode == 0, (result.stderr.strip()[-300:] or signature or "ok")
 
 
@@ -138,6 +148,9 @@ def qualify(report: Report, dmg: Path, zip_path: Path, identity: dict, work: Pat
         return
     try:
         dmg_app = mount / "Refinix.app"
+        embedded = dmg_app / "Contents" / "Resources" / "refinix-build.json"
+        if json.loads(embedded.read_text(encoding="utf-8")) != identity:
+            raise qualification_record.QualificationError("DMG and ZIP build identities differ")
         if floor:
             launch(report, dmg_app, work, version, FLOOR_CHECK)
             return
@@ -170,6 +183,31 @@ def qualify(report: Report, dmg: Path, zip_path: Path, identity: dict, work: Pat
         run(["/usr/bin/hdiutil", "detach", str(mount)])
 
 
+def partial_checks(earlier: dict, packages: list[dict], commit_tested: str | None) -> list[dict]:
+    """A floor run may inherit only the first-stage observations of these exact packages."""
+    lane = "macos-arm64"
+    if (not isinstance(earlier, dict)
+            or earlier.get("schema") != qualification_record.SCHEMA
+            or earlier.get("kind") != qualification_record.KIND
+            or earlier.get("lane") != lane
+            or earlier.get("commit_tested") != commit_tested
+            or not isinstance(earlier.get("host"), dict)
+            or not earlier["host"].get("macos")):
+        raise qualification_record.QualificationError("the first-stage lane, host or source differs")
+    previous = earlier.get("packages")
+    if not isinstance(previous, list) or len(previous) != len(packages) \
+            or any(package not in previous for package in packages):
+        raise qualification_record.QualificationError("the first-stage packages differ")
+    checks = earlier.get("checks")
+    if not isinstance(checks, list) or not all(isinstance(c, dict) for c in checks):
+        raise qualification_record.QualificationError("the first-stage checks are malformed")
+    names = {c.get("check") for c in checks}
+    required = set(qualification_record.REQUIRED[lane]) - {FLOOR_CHECK}
+    if FLOOR_CHECK in names or not required <= names or any(c.get("passed") is not True for c in checks):
+        raise qualification_record.QualificationError("the first-stage checks are incomplete or failed")
+    return checks
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dmg", type=Path, required=True)
@@ -186,15 +224,31 @@ def main(argv=None) -> int:
         print("refused: run on a throwaway Mac with REFINIX_QUALIFY_DISPOSABLE=1",
               file=sys.stderr)
         return 2
-    manifests = {}
-    for path in (args.dmg, args.zip):
-        beside = Path(f"{path}.manifest.json")
-        manifests[path] = json.loads(beside.read_text(encoding="utf-8")) \
-            if beside.is_file() else None
-    identity = (manifests[args.zip] or {}).get("embedded_identity") or packaged_identity(
-        args.zip)
-    earlier = json.loads(args.merge.read_text(encoding="utf-8")) if args.merge else {}
-    report = Report(earlier.get("checks"))
+    try:
+        if args.floor != (args.merge is not None):
+            raise qualification_record.QualificationError("a floor run requires the first-stage report")
+        if args.dmg.resolve() == args.zip.resolve():
+            raise qualification_record.QualificationError("the DMG and ZIP must be distinct packages")
+        manifests = {}
+        for path in (args.dmg, args.zip):
+            beside = Path(f"{path}.manifest.json")
+            manifests[path] = json.loads(beside.read_text(encoding="utf-8")) \
+                if beside.is_file() else None
+        identity = packaged_identity(args.zip)
+        if (not isinstance(identity, dict) or not identity.get("version")
+                or identity.get("lane") != "macos-arm64"):
+            raise qualification_record.QualificationError("invalid embedded build identity")
+        for manifest in manifests.values():
+            if manifest is not None and (not isinstance(manifest, dict)
+                                         or manifest.get("embedded_identity") != identity):
+                raise qualification_record.QualificationError("manifest and embedded identity differ")
+        packages = [qualification_record.package_entry(p, identity=identity) for p in manifests]
+        earlier = json.loads(args.merge.read_text(encoding="utf-8")) if args.merge else {}
+        report = Report(partial_checks(earlier, packages, args.commit_tested) if args.floor else [])
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile,
+            qualification_record.QualificationError) as exc:
+        print(f"qualification refused: {exc}", file=sys.stderr)
+        return 1
     if args.expect_version is not None:
         report.record("package is the requested public version",
                       identity.get("version") == args.expect_version,
@@ -208,12 +262,13 @@ def main(argv=None) -> int:
         subprocess.run(["/usr/bin/hdiutil", "detach", str(work / "mount")],
                        capture_output=True, check=False)
         shutil.rmtree(work, ignore_errors=True)
+    if [qualification_record.package_entry(p, identity=identity) for p in manifests] != packages:
+        report.record("packages remained unchanged during qualification", False, "bytes changed")
     hosts = {**({"first": earlier.get("host")} if earlier else {}),
              ("floor" if args.floor else "first"): host()}
     record = qualification_record.build(
         lane="macos-arm64", host=hosts,
-        packages=[qualification_record.package_entry(p, m, None if m else identity)
-                  for p, m in manifests.items()],
+        packages=packages,
         checks=report.checks, commit_tested=args.commit_tested)
     if not args.floor:
         # A first run alone is never the release record: the floor check is

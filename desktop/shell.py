@@ -980,7 +980,7 @@ class DesktopApp:
             s.engine_supervisor.stop()
 
 
-def _stop_on_sigterm(app: "DesktopApp") -> None:
+def _stop_on_sigterm(app: "DesktopApp"):
     """Turn SIGTERM into an orderly shutdown while the native run loop owns the thread.
 
     Python runs signal handlers only on the main thread, which the window's run
@@ -988,13 +988,35 @@ def _stop_on_sigterm(app: "DesktopApp") -> None:
     """
     import os as _os
     import signal as _signal
+    if sys.platform == "win32":
+        return lambda: None  # Windows requires a socket, not a Unix wakeup pipe.
+    read_end = write_end = previous_fd = None
+    previous_handler = _signal.getsignal(_signal.SIGTERM)
+    handler_installed = False
+
+    def close():
+        try:
+            if previous_fd is not None:
+                _signal.set_wakeup_fd(previous_fd)
+            if handler_installed:
+                _signal.signal(_signal.SIGTERM, previous_handler)
+        finally:
+            try:
+                if write_end is not None:
+                    _os.close(write_end)
+            finally:
+                if read_end is not None:
+                    _os.close(read_end)
+
     try:
         read_end, write_end = _os.pipe()
         _os.set_blocking(write_end, False)
-        _signal.set_wakeup_fd(write_end)
+        previous_fd = _signal.set_wakeup_fd(write_end)
         _signal.signal(_signal.SIGTERM, lambda *_args: None)
+        handler_installed = True
     except (ValueError, OSError, AttributeError):
-        return
+        close()
+        return lambda: None
 
     def watch():
         while True:
@@ -1009,6 +1031,7 @@ def _stop_on_sigterm(app: "DesktopApp") -> None:
                 return
 
     threading.Thread(target=watch, daemon=True, name="refinix-sigterm").start()
+    return close
 
 
 def run(*, state_path: Path = lifecycle.STATE_DB, port: int = lifecycle.DEFAULT_PORT,
@@ -1046,13 +1069,14 @@ def run(*, state_path: Path = lifecycle.STATE_DB, port: int = lifecycle.DEFAULT_
     def boot(_window):
         worker.start()
 
-    _stop_on_sigterm(app)
+    stop_signal = _stop_on_sigterm(app)
 
     try:
         # private_mode keeps the webview from writing cookies or local storage:
         # every piece of state Refinix keeps belongs to the coordinator.
         webview.start(boot, window, gui=gui, debug=debug, private_mode=True)
     finally:
+        stop_signal()
         app.shutdown()
         if worker.ident is not None:
             worker.join()  # finish cancelled startup cleanup before releasing the instance lock

@@ -4315,6 +4315,11 @@ function mb(bytes) {
   return bytes == null ? null : `${Math.max(1, Math.round(bytes / 1048576))} MB`;
 }
 
+function verifiedForOffer(download, offer) {
+  return download && download.state === 'verified'
+    && (!offer || (download.version === offer.version && download.target === offer.target));
+}
+
 function updateView(u) {
   u = u || {};
   const d = u.download || null;
@@ -4345,7 +4350,7 @@ function updateView(u) {
     const pct = d.bytes_total ? Math.floor((100 * d.bytes_done) / d.bytes_total) : 0;
     return { state: 'downloading', label: `Getting version ${d.version}… ${pct}%`, detail: '' };
   }
-  if (d && d.state === 'verified') {
+  if (verifiedForOffer(d, offer)) {
     const needsPrepare = u.install_supported && u.install_method === 'deb';
     return { state: 'verified', label: `Version ${d.version} is downloaded and verified`,
              detail: needsPrepare
@@ -4395,7 +4400,7 @@ function updateActions(u, header) {
     list.push({ label: 'Cancel download', run: () => updateStep('/v1/updates/cancel') });
     return list;
   }
-  const verified = d && d.state === 'verified';
+  const verified = verifiedForOffer(d, offer);
   // Ubuntu .deb: preparing is its own step, behind an administrator password;
   // Install and restart appears only once that admission succeeded.
   const separatePrepare = u.install_method === 'deb' && install.state !== 'ready';
@@ -4405,7 +4410,9 @@ function updateActions(u, header) {
       && nativeBridge() && nativeBridge().install_update) {
     list.push({ label: 'Install and restart', run: () => installAndRestart() });
   }
-  if (!verified && offer) {
+  if (install.state === 'ready') {
+    list.push({ label: 'Cancel prepared update', run: () => updateStep('/v1/updates/cancel-install') });
+  } else if (!verified && offer) {
     const fromFolder = offer.source && offer.source.kind === 'bundle';
     if (fromFolder) {
       list.push({ label: `Get ${offer.version} from the update folder`,
@@ -4420,7 +4427,7 @@ function updateActions(u, header) {
   if (!header && u.source === 'folder') {
     list.push({ label: 'Check update folder', run: () => checkForUpdates('folder') });
   }
-  if (!header && u.can_import && nativeBridge() && nativeBridge().choose_update_bundle) {
+  if (!header && install.state !== 'ready' && u.can_import && nativeBridge() && nativeBridge().choose_update_bundle) {
     list.push({ label: 'Import update…', run: () => importUpdate() });
   }
   return list;
@@ -4467,10 +4474,11 @@ function renderUpdatesCard(s) {
     ...(u.install_capability === 'provisional' ? [['How installing was checked',
       'Beta: checked on hosted test machines; not yet confirmed on your kind of computer. '
         + 'Your work and the previous version are kept for going back.', '—']] : []),
-    ['Kept for going back', kept && kept.previous_app
-      ? `version ${kept.previous_version} (${mb(kept.previous_app_bytes) || 'size unknown'})`
-        + (kept.data_copy ? ` and its data copy (${mb(kept.data_copy_bytes) || 'size unknown'})` : '')
-      : null, 'nothing yet'],
+    ['Kept for going back', kept && (kept.previous_package
+      ? `version ${kept.previous_version} (${kept.package_available ? 'package available' : 'package missing'})`
+      : kept.previous_app && `version ${kept.previous_version} (${mb(kept.previous_app_bytes) || 'size unknown'})`),
+      'nothing yet'],
+    ['Data copy', kept && kept.data_copy && (mb(kept.data_copy_bytes) || 'available'), 'none available'],
   ]);
   actions($('c-updates-actions'), updateActions(u, false));
   const note = $('c-updates-note');
@@ -4627,8 +4635,9 @@ async function checkForUpdates(source) {
 async function updateStep(path, poll) {
   if (updateBusy) return;
   const d = lastStatus && lastStatus.updates && lastStatus.updates.download;
-  if (path === '/v1/updates/download' && d && ['running', 'verified'].includes(d.state)) return;
-  setUpdateBusy(path === '/v1/updates/cancel' ? 'cancelling' : 'downloading');
+  if (path === '/v1/updates/download' && d
+      && (d.state === 'running' || verifiedForOffer(d, lastStatus.updates.offer))) return;
+  setUpdateBusy(path.startsWith('/v1/updates/cancel') ? 'cancelling' : 'downloading');
   try {
     await postJson(path, {});
   } catch (err) {

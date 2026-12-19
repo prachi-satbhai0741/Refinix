@@ -49,6 +49,7 @@ import os
 import shutil
 import sys
 import time
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -88,17 +89,32 @@ def _fsync_dir(folder: Path) -> None:
         os.close(descriptor)
 
 
-def _copy_durably(source: Path, target: Path) -> None:
-    """Copy through a temporary file beside `target`, then replace atomically."""
-    temporary = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-    shutil.copyfile(source, temporary)
-    # Windows refuses FlushFileBuffers (os.fsync) on a read-only handle, which
-    # failed every Windows update's data copy (native run, 2026-10-09). Opened
-    # read/write; no bytes are changed through this handle.
-    with open(temporary, "r+b") as handle:
-        os.fsync(handle.fileno())
-    os.replace(temporary, target)
-    _fsync_dir(target.parent)
+def replace_with_retry(source: Path, target: Path) -> None:
+    """Only Windows sharing and lock violations can clear on a short retry."""
+    for attempt in range(5):
+        try:
+            os.replace(source, target)
+            return
+        except OSError as exc:
+            if getattr(exc, "winerror", None) not in (32, 33) or attempt == 4:
+                raise
+            time.sleep(0.025 * (2 ** attempt))
+
+
+def _copy_durably(source: Path, target: Path, *, expected_sha256=None) -> None:
+    """Publish a flushed copy only after any requested digest check."""
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+    try:
+        shutil.copyfile(source, temporary)
+        with open(temporary, "r+b") as handle:
+            os.fsync(handle.fileno())
+        if expected_sha256 is not None and _sha256(temporary) != expected_sha256:
+            raise ValueError("The copied file disagrees with its verified digest.")
+        replace_with_retry(temporary, target)
+        _fsync_dir(target.parent)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 class Recovery:
@@ -130,7 +146,7 @@ class Recovery:
             json.dump(record, handle, indent=2, sort_keys=True)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, self.journal_path)
+        replace_with_retry(temporary, self.journal_path)
         _fsync_dir(self.root)
         return record
 
@@ -298,7 +314,7 @@ class Recovery:
             if target.exists() and _sha256(target) == move["sha256"]:
                 move["done"] = True
             elif source.exists() and _sha256(source) == move["sha256"]:
-                os.replace(source, target)
+                replace_with_retry(source, target)
                 _fsync_dir(attempted)
                 _fsync_dir(self.database.parent)
                 move["done"] = True

@@ -1,5 +1,7 @@
 # Independent findings and follow-up experiments
 
+[Batch 3](forensic-batch-3.md) records NR01–04 changes and the remaining host checks for registry recovery, signed entitlements and a fresh macOS setup.
+
 [Batch 2](forensic-batch-2.md) records the NC02, NC04, NC07 and NC08 fixes and verification, including the 50 and 500 turn query comparison.
 
 [Batch 1](forensic-batch-1.md) records the local NC01, NC03 and NC05 corrections, fault-injection results and remaining verification. The original reproductions below are preserved.

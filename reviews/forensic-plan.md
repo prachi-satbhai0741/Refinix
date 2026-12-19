@@ -1,6 +1,6 @@
 # Remediation sequence and acceptance criteria
 
-Batch 0 is recorded at ff9408f and Batch 1 at f25cf50. Batch 2 has uncommitted local changes. Later batches, package exercises and policy decisions remain open. ID ranges below are inclusive. Use the [matrix](forensic-matrix.md) and [new findings](forensic-findings.md) for each failure oracle. Preserve failing examples before modifying behavior. Separate commits by invariant and review them before combining release evidence.
+Batch 0 is recorded at ff9408f and Batch 1 at f25cf50. The [Batch 2 review](forensic-batch-2.md) covers PR #99. Batch 3 has uncommitted local changes. Later batches, package exercises and policy decisions remain open. ID ranges below are inclusive. Use the [matrix](forensic-matrix.md) and [new findings](forensic-findings.md) for each failure oracle. Preserve failing examples before modifying behavior. Separate commits by invariant and review them before combining release evidence.
 
 ## 0 · Establish reliable gates
 
@@ -31,6 +31,8 @@ Record the final prompt's source roles, omitted material and page fragments in d
 Exit on delayed and rejected promises, keyboard and zoom checks across WebView2, WKWebView and WebKitGTK, multilingual search, false and accurate citations, malformed files, concurrent PDF reads, report failure and both generated formats where supported. Require agreement among displayed, bound and supplied sources and an approved export with matching bytes. Do not claim semantic verification. Preserve old artifacts as historical records, mark missing scope unknown, never rewrite old evidence from a fresh extraction. Roll back UI and endpoint changes together. Require product approval for any changed record retention or new evidence claims.
 
 ## 3 · Qualify package identity and recovery
+
+**Implemented locally for standalone, pending native and signed-feed verification.** The [Batch 3 report](forensic-batch-3.md) records evidence and exclusions. R14 and R75 follow the pairing deferral below.
 
 R12–14, R22, R27–30, R43–44, R68–69, R75–76, R83–84, R86–87, R90, NR01–04. Start public verifier and package-origin fixes independently of batch 1. Require batch 1 drain and batch 2 status reconciliation before installation qualification. Follow [release chapter](forensic-release.md) for scripts, packaging, helper and credential targets. Keep public verifier validation separate from installed TUF trust. Bind build/reuse/qualification to exact package set and platform. Publish helper copies only after durable validation. Require complete OS state before mutation, retry only transient operations and reconcile journal states idempotently.
 

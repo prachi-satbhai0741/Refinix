@@ -1,5 +1,7 @@
 # Refinix forensic audit and continuation
 
+**[Batch 3](forensic-batch-3.md) · 18 December 2026.** Package verification, build identity and recovery changes passed local LF verification after retries. Of 2,665 outcomes, 2,590 passed and 75 skipped. Another 111 methods remain excluded. R14 and R75 are deferred until pairing work resumes. Signed-feed and native release gates remain open.
+
 **[PR #99 verification](forensic-verification.md#pr-99-review) · 17 December 2026.** Combined clean LF verification covered 2,371 Python and 259 Node tests. After isolated retries, 2,555 passed, 75 skipped and zero failures or errors remained. The [Batch 1 review](forensic-batch-1.md#pr-99-review--17-december-2026) covers cancellation, locking, cleanup and R48. The [Batch 2 review](forensic-batch-2.md#pr-99-review--17-december-2026) covers prompt fidelity, worksheet errors and PDF lifetime. Native qualification, timing variability and 108 excluded methods remain open. Earlier counts below are historical.
 
 **[Batch 2 results](forensic-batch-2.md) · 17 December 2026.** Request binding, document coverage and UI fixes passed local LF verification after retries. Of 2,617 outcomes, 2,542 passed and 75 skipped. Native platform and release gates remain open.

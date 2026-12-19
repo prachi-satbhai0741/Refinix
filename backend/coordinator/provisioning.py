@@ -37,6 +37,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 from backend.coordinator import db, models
+from backend.coordinator.recovery import replace_with_retry
 
 STAGING = ".partial"
 CHUNK = 1024 * 1024
@@ -124,7 +125,7 @@ def _durable_replace(source: Path, target: Path) -> None:
     # Read/write: Windows refuses os.fsync on a read-only handle.
     with open(source, "r+b") as handle:
         os.fsync(handle.fileno())
-    os.replace(source, target)
+    replace_with_retry(source, target)
     if sys.platform != "win32":
         descriptor = os.open(target.parent, os.O_RDONLY)
         try:
@@ -172,7 +173,7 @@ class Provisioner:
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         temporary = folder / "plan.json.part"
         temporary.write_text(models.record_source(entry, "download from"), encoding="utf-8")
-        os.replace(temporary, folder / "plan.json")
+        replace_with_retry(temporary, folder / "plan.json")
         return entry
 
     def known_ids(self) -> set[str]:

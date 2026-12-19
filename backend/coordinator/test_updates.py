@@ -9,6 +9,7 @@ files. Nothing is fetched, installed or signed with a real key.
 
 from __future__ import annotations
 
+import errno
 import json
 import shutil
 import tempfile
@@ -290,6 +291,112 @@ class TestOfflineImport(Base):
         with self.assertRaises(updates.UpdateError) as caught:
             self.service(feed=None, pool=None).import_bundle(path)
         self.assertEqual(caught.exception.code, "bad_bundle")
+
+
+class TestPublication(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.service = updates.UpdateService(Path(folder.name), schema_version=1,
+                                             feed={"metadata_url": "fake", "targets_url": "fake"})
+
+    def test_check_keeps_exclusive_access_through_publication(self):
+        service = self.service
+        entered, resume = threading.Event(), threading.Event()
+        record = service._record_check
+
+        def delayed(*args, **kwargs):
+            entered.set()
+            if not resume.wait(5):
+                raise TimeoutError()
+            record(*args, **kwargs)
+
+        with patch.object(service, "unavailable_reason", return_value=None), patch.object(
+                service, "_online", return_value=(None, None)), patch.object(
+                service, "_decide", side_effect=[{"version": "2"}, {"version": "3"}]), patch.object(
+                service, "_record_check", side_effect=delayed):
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                first = pool.submit(service.check)
+                try:
+                    self.assertTrue(entered.wait(5))
+                    with self.assertRaises(updates.UpdateError) as caught:
+                        service.check()
+                    self.assertEqual(caught.exception.code, "busy")
+                finally:
+                    resume.set()
+                self.assertEqual(first.result()["offer"]["version"], "2")
+            current = service.check()
+            self.assertEqual(current["offer"]["version"], "3")
+            self.assertIn("Version 3", current["last_check"]["detail"])
+
+    def test_import_publishes_success_and_failure_before_releasing_the_claim(self):
+        service = self.service
+        bundle = service.data_root / "fixture.zip"
+        with zipfile.ZipFile(bundle, "w"):
+            pass
+        offer = {"version": "2", "target": "new", "size": 1}
+        record = service._record_check
+
+        def publish(*args, **kwargs):
+            self.assertTrue(service._busy.locked())
+            record(*args, **kwargs)
+
+        def stage(updater, operation, offer, fetcher):
+            operation.state = outcome
+
+        with patch.object(service, "unavailable_reason", return_value=None), patch.object(
+                updates, "_fetcher_classes", return_value=(None, lambda archive: None)), patch.object(
+                updates, "bundle_members", return_value={}), patch.object(
+                updates, "_check_bundle_sizes"), patch.object(service, "_updater"), patch.object(
+                service, "_decide", return_value=offer), patch.object(service, "_stage", stage), patch.object(
+                service, "_record_check", publish):
+            outcome = "verified"
+            self.assertEqual(service.import_bundle(bundle)["last_check"]["result"], "imported")
+            outcome = "failed"
+            with self.assertRaises(updates.UpdateError):
+                service.import_bundle(bundle)
+            self.assertEqual(service.last_check["result"], "failed")
+            self.assertIsNone(service.offer)
+            self.assertFalse(service._busy.locked())
+
+    def test_prepared_work_requires_cancellation_before_replacement(self):
+        service = self.service
+        service.install = {"state": "ready", "version": "2"}
+        service.offer = {"version": "3", "target": "new"}
+        service.download = updates.Download("2", "old", state="verified")
+        with self.assertRaises(updates.UpdateError) as caught:
+            service.start_download()
+        self.assertEqual(caught.exception.code, "busy")
+        self.assertEqual(service.install["state"], "ready")
+
+    def test_mid_copy_disk_exhaustion_cleans_up_and_reports_disk(self):
+        service = self.service
+
+        def fill(verified, update_id, destination):
+            destination.mkdir(parents=True)
+            (destination / "partial").touch()
+            raise OSError(errno.ENOSPC, "full")
+
+        service._claim()
+        with patch.object(service, "_method") as method, patch.object(service, "admit_staged"):
+            method.return_value.name = "deb"
+            method.return_value.prepare.side_effect = fill
+            service._prepare(service.data_root)
+        self.assertEqual(service.install["code"], "disk")
+        self.assertEqual(list((service.home / "install").iterdir()), [])
+        self.assertFalse(service._busy.locked())
+
+    def test_retained_package_availability_tracks_the_file(self):
+        service = self.service
+        service.home.mkdir(exist_ok=True)
+        package = service.home / "old.deb"
+        (service.home / "install-journal.json").write_text(json.dumps(
+            {"state": "committed", "recovery_copy": str(package)}), encoding="utf-8")
+        self.assertFalse(service.describe()["kept"]["package_available"])
+        package.write_bytes(b"previous")
+        self.assertTrue(service.describe()["kept"]["package_available"])
+        self.assertEqual(updates.Download("2", "new").as_dict()["target"], "new")
 
 
 class TestVersions(unittest.TestCase):

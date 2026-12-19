@@ -56,6 +56,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -479,8 +480,25 @@ def hand_off(owner, database, journal: dict, *, bundle: Path, mode: str = "--app
     attempt = attempt_folder(database, journal["update_id"])
     method = method_of(journal)
     clone = attempt / "helper" / HELPER_LAYOUT[method][0]
-    if not clone.exists():
-        system.clone(Path(bundle), clone)
+    if not _valid_helper(clone, method):
+        source = Path(bundle)
+        if source == clone:
+            raise InstallError("The saved update helper is incomplete.")
+        attempt.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with tempfile.TemporaryDirectory(dir=attempt, prefix="helper-copy-") as working:
+            staged = Path(working) / clone.name
+            source_listing = _helper_listing(source)
+            system.clone(source, staged)
+            if not helper_program(staged, method).is_file() or _helper_listing(staged) != source_listing:
+                raise InstallError("The copied update helper is incomplete.")
+            _flush_helper(staged, source_listing)
+            # The directory and its validation record are published together.
+            _atomic_json(Path(working) / "helper-files.json", source_listing)
+            recovery._fsync_dir(Path(working))
+            if clone.parent.exists():
+                shutil.rmtree(clone.parent)
+            os.replace(working, clone.parent)
+            recovery._fsync_dir(attempt)
     executable = helper_program(clone, method)
     helper = system.spawn([str(executable), mode, str(ownership.canonical_database(database))],
                           journal.get("environment") or {}, attempt / "helper.log")
@@ -540,6 +558,15 @@ def on_launch(owner, database, running_version: str, *, bundle: Path | None = No
         return Gate()
     state = journal.get("state")
     root = str(ownership.canonical_database(database).parent)
+    if state == "blocked" and method_of(journal) == "deb" and not system.same(journal.get("helper")):
+        resume_state = journal.get("blocked_resume_state")
+        data = _data_journal(database)
+        if (resume_state in ("deb_installing", "deb_rolling_back", "rolling_back")
+                and data and _same_attempt(data, journal)
+                and data.get("state") in ("set_aside", "verifying")):
+            journal = write_journal(owner, database, journal, state=resume_state,
+                                    resume_count=0, blocked_resume_state=None)
+            state = resume_state
     if state == "blocked":
         return Gate(proceed=False, message=(
             f"An update to Refinix {journal.get('to_version')} stopped safely before it "
@@ -569,24 +596,56 @@ def on_launch(owner, database, running_version: str, *, bundle: Path | None = No
         return Gate(proceed=False, message=(
             "An update to Refinix stopped safely before it could finish. "
             + MANUAL.format(root=root)))
-    journal = write_journal(owner, database, journal, resume_count=count + 1)
     source = _helper_source(database, journal, bundle)
     if source is None:
         write_journal(owner, database, journal, state="blocked",
                       reason="no copy of Refinix was available to finish the update")
         return Gate(proceed=False, message="An update to Refinix stopped safely. "
                                            + MANUAL.format(root=root))
-    hand_off(owner, database, journal, bundle=source, mode="--resume", system=system)
+    hand_off(owner, database, {**journal, "resume_count": count + 1},
+             bundle=source, mode="--resume", system=system)
     return Gate(proceed=False)
 
 
 def _helper_source(database, journal: dict, bundle: Path | None) -> Path | None:
     method = method_of(journal)
-    for candidate in (journal.get("helper_bundle"), journal.get("previous_app"),
-                      str(bundle) if bundle else None):
+    saved = journal.get("helper_bundle")
+    if saved and _valid_helper(Path(saved), method):
+        return Path(saved)
+    for candidate in (journal.get("previous_app"), str(bundle) if bundle else None):
         if candidate and helper_program(Path(candidate), method).is_file():
             return Path(candidate)
     return None
+
+
+def _flush_helper(bundle: Path, listing: dict) -> None:
+    """Persist the verified tree before publishing its validation record."""
+    for relative in listing["files"]:
+        # FlushFileBuffers needs write access on Windows.
+        with (bundle / relative).open("r+b" if sys.platform == "win32" else "rb") as handle:
+            os.fsync(handle.fileno())
+    if sys.platform != "win32":
+        for folder, _, _ in os.walk(bundle, topdown=False):
+            recovery._fsync_dir(Path(folder))
+
+
+def _valid_helper(clone: Path, method: str) -> bool:
+    try:
+        expected = _read(clone.parent / "helper-files.json")
+        return (expected is not None and helper_program(clone, method).is_file()
+                and _helper_listing(clone) == expected)
+    except (OSError, ValueError):
+        return False
+
+
+def _helper_listing(bundle: Path) -> dict:
+    from desktop.install_check import FILES_NAME, file_listing
+    listing = file_listing(bundle)
+    packaged_listing = bundle / "_internal" / FILES_NAME
+    if packaged_listing.is_file() and not packaged_listing.is_symlink():
+        listing["files"][f"_internal/{FILES_NAME}"] = {
+            "size": packaged_listing.stat().st_size, "sha256": _sha256(packaged_listing)}
+    return listing
 
 
 def commit_if_supervised(owner, database, supervised: dict) -> dict | None:
@@ -858,6 +917,8 @@ def _roll_back(lock, database, journal: dict, rec: recovery.Recovery, system: Sy
     install = Path(journal["install_path"])
     journal, problem = _restore_app(lock, database, journal, system)
     if problem:
+        if method_of(journal) == "deb":
+            return _deb_block(lock, database, journal, system, problem)
         return _block(lock, database, journal, system, problem)
     data = _current_data(rec, journal)
     if data is None:
@@ -999,7 +1060,8 @@ def _restore_app(lock, database, journal: dict, system: System) -> tuple[dict, s
     method = method_of(journal)
     install = Path(journal["install_path"])
     if method == "deb":
-        if system.deb_problem(journal["from_version"]) is None:
+        if (system.deb_problem(journal["from_version"]) is None
+                and journal.get("state") not in ("deb_rolling_back", "rolling_back")):
             return journal, None
         answer = system.privileged("--deb-rollback", Path(journal["incoming"]))
         if answer.get("state") == "from":
@@ -1055,8 +1117,13 @@ def _apply_windows(lock, database, journal: dict, rec, system: System) -> int:
         return _not_installed(lock, database, journal, rec, system,
                               "the prepared setup program changed")
     previous = _previous_path(database, journal)
+    try:
+        registry = system.registry_snapshot()
+    except (OSError, RuntimeError) as exc:
+        return _not_installed(lock, database, journal, rec, system,
+                              f"the uninstall registration could not be read ({exc})")
     journal = write_journal(lock, database, journal, state="app_setting_aside",
-                            registry=system.registry_snapshot(), previous_app=str(previous))
+                            registry=registry, previous_app=str(previous))
     try:
         job = system.make_job()
     except Exception as exc:                               # noqa: BLE001
@@ -1185,8 +1252,22 @@ def _deb_resume(lock, database, journal: dict, rec, system: System) -> int:
                     "An update to Refinix did not finish. Open Refinix again and give "
                     "the administrator password to finish or undo it.")
         return 1
-    return _block(lock, database, journal, system,
-                  answer.get("problem") or answer.get("error") or "recovery did not finish")
+    return _deb_block(lock, database, journal, system,
+                      answer.get("problem") or answer.get("error") or "recovery did not finish")
+
+
+def _deb_block(lock, database, journal: dict, system: System, reason: str) -> int:
+    """An OS repair may be retried; keep the matched data journal recoverable."""
+    data = _data_journal(database)
+    if not data or not _same_attempt(data, journal) or data.get("state") not in ("set_aside", "verifying"):
+        return _block(lock, database, journal, system, reason)
+    write_journal(lock, database, journal, state="blocked", reason=reason,
+                  blocked_resume_state=journal["state"])
+    _status(database, journal, "blocked", reason=reason)
+    lock.release()
+    system.tell("Refinix update stopped safely", f"{reason}. Open Refinix again after "
+                "repairing the package manager to retry recovery.")
+    return 2
 
 
 def _deb_back(lock, database, journal: dict, rec, system: System, reason: str) -> int:
@@ -1199,7 +1280,7 @@ def _deb_back(lock, database, journal: dict, rec, system: System, reason: str) -
                             reason=reason)
     journal, problem = _restore_app(lock, database, journal, system)
     if problem:
-        return _block(lock, database, journal, system, f"{reason}; and {problem}")
+        return _deb_block(lock, database, journal, system, f"{reason}; and {problem}")
     return _not_installed(lock, database, journal, rec, system, reason)
 
 

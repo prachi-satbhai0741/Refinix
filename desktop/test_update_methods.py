@@ -16,9 +16,11 @@ import json
 import shutil
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock, Mock, patch
 
 from backend.coordinator import recovery
 from desktop import update_apply as ua
+from desktop import update_windows as uw
 from desktop.test_update_apply import N, N1, Base, FakeSystem
 
 
@@ -206,6 +208,16 @@ class TestWindows(MethodBase):
         self.assertEqual(folder_version(self.install), N)
         self.assertEqual(self.system.opened[-1][0], str(self.install))
 
+    def test_registry_snapshot_failure_leaves_old_install_untouched(self):
+        self.prepared()
+        with patch.object(self.system, "registry_snapshot", side_effect=PermissionError):
+            self.assertEqual(self.helper(), 0)
+        self.assertEqual(self.journal()["state"], "discarded")
+        self.assertEqual(folder_version(self.install), N)
+        self.assertEqual(self.system.registry, {"DisplayVersion": N})
+        self.assertEqual(self.system.jobs_closed, 0)
+
+
     def test_a_failed_or_unfinished_setup_puts_the_app_and_registration_back(self):
         for outcome, words in (("fail", "exit code 2"), ("hang", "did not finish"),
                                ("incomplete", "not completely installed")):
@@ -357,6 +369,66 @@ class TestDeb(MethodBase):
         self.assertEqual(journal["state"], "blocked")
         self.assertIn("refinix_0.1.0~1.1_amd64.deb", journal["reason"])
         self.assertIn("App Center", journal["reason"])
+        self.assertEqual(self.data()["state"], "set_aside")
+        self.system.root["--deb-rollback"] = self.installed_by_root(N)
+        owner = self.lock()
+        try:
+            gate = ua.on_launch(owner, self.db, N1, bundle=self.install, system=self.system)
+            self.assertFalse(gate.proceed)
+            self.assertEqual(self.journal()["state"], "deb_rolling_back")
+        finally:
+            owner.release()
+        self.assertEqual(self.helper("--resume"), 0)
+        self.assertEqual(self.journal()["state"], "discarded")
+        self.assertEqual(self.data()["state"], "discarded")
+
+
+class TestWindowsPrimitives(unittest.TestCase):
+    def test_registry_read_errors_are_not_absence_or_end(self):
+        winreg = MagicMock()
+        winreg.OpenKey.side_effect = PermissionError("denied")
+        with self.assertRaises(PermissionError):
+            uw.registry_snapshot(winreg)
+        winreg.OpenKey.side_effect = FileNotFoundError()
+        self.assertIsNone(uw.registry_snapshot(winreg))
+        winreg.OpenKey.side_effect = None
+        winreg.QueryInfoKey.return_value = (0, 2, 0)
+        winreg.EnumValue.side_effect = [("DisplayVersion", N, 1), PermissionError("denied")]
+        with self.assertRaises(PermissionError):
+            uw.registry_snapshot(winreg)
+        end = OSError("no more items")
+        end.winerror = 259
+        winreg.EnumValue.side_effect = [("DisplayVersion", N, 1), end]
+        with self.assertRaises(uw.WindowsInstallError):
+            uw.registry_snapshot(winreg)
+
+    def test_restore_checks_delete_and_exact_contents(self):
+        winreg = MagicMock()
+        winreg.DeleteKey.side_effect = PermissionError("denied")
+        with self.assertRaises(PermissionError):
+            uw.registry_restore(None, winreg)
+        winreg.CreateKey.assert_not_called()
+        winreg.DeleteKey.side_effect = None
+        with patch.object(uw, "registry_snapshot", return_value={"values": [["leftover", 1, 4]]}):
+            with self.assertRaises(uw.WindowsInstallError):
+                uw.registry_restore(None, winreg)
+
+    def test_timeout_closes_process_handle_once(self):
+        kernel = Mock()
+        kernel.WaitForSingleObject.return_value = uw.WAIT_TIMEOUT
+        job = Mock(api={"k": kernel})
+        self.assertIsNone(uw.wait_for(job, {"handle": 42}, 0))
+        kernel.CloseHandle.assert_called_once_with(42)
+
+    def test_record_failure_terminates_job_and_closes_handle(self):
+        kernel = Mock()
+        job = Mock(api={"k": kernel})
+        with patch.object(uw, "start_in_job", return_value={"handle": 42, "pid": 12}):
+            with self.assertRaises(OSError):
+                uw.run_installer(Path("setup.exe"), Path("app"), Path("log"), job=job,
+                                 record=Mock(side_effect=OSError))
+        job.terminate.assert_called_once()
+        kernel.CloseHandle.assert_called_once_with(42)
 
 
 if __name__ == "__main__":

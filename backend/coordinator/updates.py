@@ -48,6 +48,7 @@ maturity and the ordering key.
 
 from __future__ import annotations
 
+import errno
 import functools
 import hashlib
 import json
@@ -158,7 +159,7 @@ class Download:
     cancel: threading.Event = field(default_factory=threading.Event, repr=False)
 
     def as_dict(self) -> dict:
-        return {"version": self.version, "state": self.state, "bytes_done": self.bytes_done,
+        return {"version": self.version, "target": self.target, "state": self.state, "bytes_done": self.bytes_done,
                 "bytes_total": self.bytes_total, "path": self.path, "error": self.error,
                 "source": self.source}
 
@@ -760,10 +761,12 @@ class UpdateService:
             data = {}
         copy = data.get("set_aside") if data.get("update_id") == journal.get("update_id") \
             else None
+        package = journal.get("recovery_copy")
         return {"previous_version": journal.get("from_version"),
                 "previous_app": app if app and Path(app).is_dir() else None,
                 "previous_app_bytes": self._size(app),
-                "previous_package": journal.get("recovery_copy"),
+                "previous_package": package,
+                "package_available": bool(package and Path(package).is_file()),
                 "data_copy": copy if copy and Path(copy).is_dir() else None,
                 "data_copy_bytes": self._size(copy)}
 
@@ -802,7 +805,11 @@ class UpdateService:
         """User-initiated: the HTTPS feed, or the internal update folder."""
         reason = self.unavailable_reason()
         if reason:
-            self._record_check("failed", reason)
+            self._claim()
+            try:
+                self._record_check("failed", reason)
+            finally:
+                self._busy.release()
             raise UpdateError("unavailable", reason)
         if not self.feed and self.folder is not None:
             return self.check_folder()
@@ -823,27 +830,28 @@ class UpdateService:
                                                  f"{why}.") from exc
             self._record_check("failed", _plain(exc))
             raise UpdateError("check_failed", _plain(exc)) from exc
+        else:
+            if offer:
+                offer["source"] = {"kind": "https"}
+            self._record_check("update_available" if offer else "up_to_date",
+                               f"Version {offer['version']} is available." if offer else
+                               f"Version {self.version} is the newest for this channel.",
+                               offer=offer)
+            return self.describe()
         finally:
             self._busy.release()
-        if offer:
-            offer["source"] = {"kind": "https"}
+
+    def _record_check(self, result: str, detail: str, *, offer=None, operation=None) -> None:
         with self._lock:
             self.offer = offer
-        self._record_check("update_available" if offer else "up_to_date",
-                           f"Version {offer['version']} is available." if offer else
-                           f"Version {self.version} is the newest for this channel.")
-        return self.describe()
-
-    def _record_check(self, result: str, detail: str) -> None:
-        with self._lock:
+            if operation is not None:
+                self.download = operation
             previous = self.last_check
             self.last_check = {"at": _stamp(), "result": result, "detail": detail}
             if result in ("update_available", "up_to_date", "imported"):
                 self.last_check["last_success"] = self.last_check["at"]
             elif previous:
                 self.last_check["last_success"] = previous.get("last_success")
-            if result in ("failed", "unreachable"):
-                self.offer = None
 
     def _read_pointer(self, updater, name: str) -> dict | None:
         info = updater.get_targetinfo(name)
@@ -1066,11 +1074,9 @@ class UpdateService:
                                    "sha256": digest}
             offer = candidate
             break
-        with self._lock:
-            self.offer = offer
         if offer:
             self._record_check("update_available",
-                               f"Version {offer['version']} is in the update folder.")
+                               f"Version {offer['version']} is in the update folder.", offer=offer)
         elif incomplete:
             self._record_check("incomplete", "Not every bundle in the update folder was "
                                              f"checked (more than {MAX_FOLDER_FILES}); "
@@ -1089,6 +1095,7 @@ class UpdateService:
         try:
             with self._lock:
                 offer, cached = self.offer, self.download
+                prepared = self.install.get("state") == "ready"
             if offer is None:
                 raise UpdateError("no_offer", "Check for updates first.")
             if cached and cached.state == "verified" \
@@ -1101,6 +1108,8 @@ class UpdateService:
                     cached.state, cached.error = "failed", str(exc)
                     raise
                 return cached.as_dict()
+            if prepared:
+                raise UpdateError("busy", "Cancel the prepared update before downloading another.")
             source = offer.get("source") or {"kind": "https"}
             if source.get("kind") == "bundle":
                 result = self._start_bundle_copy(offer, source)
@@ -1293,6 +1302,9 @@ class UpdateService:
             raise UpdateError("bad_bundle", f"The bundle cannot be read: {exc}") from exc
         self._claim()
         try:
+            with self._lock:
+                if self.install.get("state") == "ready":
+                    raise UpdateError("busy", "Cancel the prepared update before importing another.")
             _, BundleFetcher = _fetcher_classes()
             try:
                 archive = zipfile.ZipFile(path)
@@ -1323,16 +1335,15 @@ class UpdateService:
                                      bytes_total=offer["size"] + _recovery_size(offer),
                                      source="import")
                 self._stage(updater, operation, offer, fetcher)
+            if operation.state != "verified":
+                detail = operation.error or "The package failed verification."
+                self._record_check("failed", detail, operation=operation)
+                raise UpdateError("bad_bundle", detail)
+            self._record_check("imported", f"Version {offer['version']} was imported "
+                                           "from a bundle.", offer=offer, operation=operation)
+            return self.describe()
         finally:
             self._busy.release()
-        with self._lock:
-            self.offer, self.download = offer, operation
-        if operation.state != "verified":
-            raise UpdateError("bad_bundle", operation.error or "The package failed "
-                                                               "verification.")
-        self._record_check("imported", f"Version {offer['version']} was imported "
-                                       "from a bundle.")
-        return self.describe()
 
     # -- install preparation (no network) ----------------------------------
     def _rediscover_staged(self) -> None:
@@ -1472,9 +1483,11 @@ class UpdateService:
             known = isinstance(exc, UpdateError) or type(exc).__name__ in (
                 "ArchiveError", "MethodError")
             message = str(exc) if known else f"{type(exc).__name__}: {exc}"
+            code = getattr(exc, "code", "failed")
+            if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+                code, message = "disk", "The disk filled while preparing the update."
             with self._lock:
-                self.install = {"state": "failed", "error": message,
-                                "code": getattr(exc, "code", "failed"),
+                self.install = {"state": "failed", "error": message, "code": code,
                                 "failed_at": _stamp()}
         finally:
             self._busy.release()
