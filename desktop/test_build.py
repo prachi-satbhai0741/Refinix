@@ -686,6 +686,27 @@ class TestChannelsAndLabels(unittest.TestCase):
             build.sign_windows_files(Path("folder with spaces"), run=calls.append)
         self.assertEqual(calls, [expected[:-1] + [str(Path("folder with spaces/Refinix.exe"))]])
 
+    def test_inno_sign_command_quotes_expanded_file(self):
+        expected = [r"C:\Program Files\signtool.exe", "sign", "/n", "My publisher", "{file}"]
+        templates = [json.dumps(expected)]
+        if sys.platform == "win32":
+            templates.append(subprocess.list2cmdline(expected))
+        args = SimpleNamespace(version="0.1.0-internal.1", bundle_build=1,
+                               out="output", signed={"signing": "authenticode", "publisher": "X"})
+        with (patch.object(build, "build_pyinstaller", return_value=Path("folder with spaces")),
+              patch.object(build, "sign_windows_files"),
+              patch.object(build, "write_file_listing"),
+              patch.object(build, "find_iscc", return_value="iscc"),
+              patch.object(build, "obtain_tool", return_value=Path("webview2.exe")),
+              patch.object(build, "verify_microsoft_signature"),
+              patch.object(build, "verify_authenticode"),
+              patch.object(build, "_check") as check):
+            for template in templates:
+                with self.subTest(template=template), patch.dict(os.environ, {build.WINDOWS_SIGN_COMMAND: template}):
+                    build.build_windows(args, Path("work"), Path("identity"), Path("staged"), [], Path("cache"))
+                    command = check.call_args.args[0]
+                    self.assertIn('/Srefinix="C:\\Program Files\\signtool.exe" sign /n "My publisher" $q$f$q', command)
+
     def test_release_entitlements_are_parseable_and_exact(self):
         data = (DESKTOP / "macos/entitlements.plist").read_bytes()
         self.assertEqual(plistlib.loads(data), {

@@ -22,6 +22,7 @@ import unittest
 import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 from backend.coordinator import release, updates
 from scripts import update_repository as repository
@@ -435,6 +436,58 @@ class TestOffline(Base):
             self.service(pool=None, feed=None).import_bundle(self.bundle(recovery=()))
 
 
+class TestWithdrawalHistory(unittest.TestCase):
+    def test_withdraw_uses_most_recent_matching_pointer(self):
+        """Exercise the historical search without installing the signing library."""
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary) / "beta/linux-x64"
+            folder.mkdir(parents=True)
+            pointer_name = "beta/linux-x64/latest-preview.json"
+            version = "0.1.0-preview.1"
+            package_name = release.package_target(version, "linux-x64", "deb")
+            identity = {"version": version, "maturity": "preview", "channel": "beta",
+                        "lane": "linux-x64", "public_build": 1, "build_set": "bs"}
+            package = Mock(custom={**identity, "format": "deb"})
+            package.to_dict.return_value = package.custom
+
+            def metadata(version_number, minimum_os, *, package_version=version):
+                pointer = {**identity, "version": package_version,
+                           "payloads": {"deb": package_name}, "schema_version": 15,
+                           "min_os": minimum_os, "engine_release": "b1",
+                           "qualified_migrations": [], "prerequisites": []}
+                data = json.dumps(pointer).encode()
+                digest = hashlib.sha256(data).hexdigest()
+                (folder / f"{digest}.latest-preview.json").write_bytes(data)
+                info = Mock(hashes={"sha256": digest})
+                def verify(candidate):
+                    self.assertEqual(candidate, data)
+                info.verify_length_and_hashes.side_effect = verify
+                return Mock(signed=types.SimpleNamespace(version=version_number,
+                            targets={pointer_name: info, package_name: package}))
+
+            historical = {1: metadata(1, "22.04"), 2: metadata(2, "24.04"),
+                          3: metadata(3, "99.0", package_version="0.1.0-preview.2")}
+            feed = Mock(targets_dir=Path(temporary), metadata=Path(temporary))
+            feed.current_targets_version.return_value = 3
+            feed.staged_targets_version.return_value = None
+            feed._versions.return_value = [1, 2, 3]
+            feed.load.side_effect = lambda role, version: historical[version]
+            api = types.ModuleType("tuf.api.metadata")
+            api.Metadata = lambda signed: Mock(signed=signed)
+            api.TargetFile = Mock()
+            with patch.dict(sys.modules, {"tuf.api.metadata": api}), \
+                    patch.object(repository, "Feed", return_value=feed), \
+                    patch.object(repository, "_verify_role") as verify_role, \
+                    patch.object(repository, "load_role"), \
+                    patch.object(repository, "_serializer"):
+                repository.withdraw(Path(temporary), Path(temporary), lane="linux-x64",
+                                    pointer="latest-preview.json", to_version=version)
+            result = json.loads(feed.write_new.call_args_list[0].args[1])
+            self.assertEqual(result["min_os"], "24.04")
+            self.assertEqual([call.args[1] for call in verify_role.call_args_list],
+                             [historical[3], historical[2]])
+
+
 class TestFreshness(Base):
     def test_refresh_renews_the_timestamp_and_a_low_snapshot(self):
         self.release("0.1.0-preview.1")
@@ -461,11 +514,32 @@ class TestFreshness(Base):
         self.assertIsNone(self.service().check()["offer"])
 
     def test_withdraw_restores_historical_compatibility(self):
+        from tuf.api.metadata import Metadata, TargetFile
         self.release("0.1.0-preview.1")
         original = {"schema_version": 16, "min_os": "24.04", "engine_release": "b2",
                     "qualified_migrations": [[15, 16]],
                     "prerequisites": ["original"]}
         self.release("0.1.0-preview.2", **original)
+        # Publish a correction to the same pointer without replacing its packages.
+        feed = repository.Feed(self.feed)
+        metadata = feed.load("targets", feed.current_targets_version())
+        name = "beta/linux-x64/latest-preview.json"
+        info = metadata.signed.targets[name]
+        folder = feed.targets_dir / "beta/linux-x64"
+        pointer = json.loads((folder / (info.hashes["sha256"] + ".latest-preview.json")).read_bytes())
+        corrected = {**original, "min_os": "25.04", "engine_release": "b2.1",
+                     "prerequisites": ["corrected"]}
+        pointer.update(corrected)
+        data = (json.dumps(pointer, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        info = TargetFile.from_data(name, data, ["sha256"])
+        feed.write_new(folder / (info.hashes["sha256"] + ".latest-preview.json"), data)
+        metadata.signed.targets[name] = info
+        metadata.signed.version += 1
+        metadata = Metadata(metadata.signed)
+        metadata.sign(repository.load_role(self.keys, "targets", PASS))
+        feed.write_new(feed.metadata / f"{metadata.signed.version}.targets.json",
+                       metadata.to_bytes(repository._serializer()))
+        repository.advance(self.keys, self.feed, passphrases=PASS)
         self.release("0.1.0-preview.3", schema_version=20, min_os="99.0",
                      engine_release="b3", qualified_migrations=[], prerequisites=[])
         repository.withdraw(self.keys, self.feed, lane="linux-x64", pointer="latest-preview.json",
@@ -476,8 +550,8 @@ class TestFreshness(Base):
         info = current.signed.targets["beta/linux-x64/latest-preview.json"]
         path = feed.targets_dir / "beta/linux-x64" / (info.hashes["sha256"] + ".latest-preview.json")
         restored = json.loads(path.read_bytes())
-        self.assertEqual({key: restored[key] for key in original}, original)
-        self.assertEqual(self.service().check()["offer"]["version"], "0.1.0-preview.2")
+        self.assertEqual({key: restored[key] for key in corrected}, corrected)
+        self.assertEqual(self.service(os_version="25.04").check()["offer"]["version"], "0.1.0-preview.2")
         self.assertIsNone(self.service("0.1.0-preview.3").check()["offer"])
 
     def test_withdraw_refuses_missing_historical_pointer(self):

@@ -126,6 +126,9 @@ class TestPinsStayInStep(unittest.TestCase):
         for dependency in ("tuf.api.metadata", "tuf.ngclient", "securesystemslib", "urllib3"):
             self.assertIn(dependency, imports)
         self.assertLess(setup.index("codesign --verify"), setup.index("System().swap"))
+        self.assertRegex(setup, r'candidate="\$\(mktemp[^\n]+\ntrap \'rm -rf -- "\$candidate"\' EXIT')
+        self.assertLess(setup.index("codesign --verify"), setup.index("trap - EXIT"))
+        self.assertLess(setup.index("trap - EXIT"), setup.index("System().swap"))
         self.assertNotIn('rm -rf -- "$REFINIX_REPO/desktop/build" "$REFINIX_REPO/desktop/dist', setup)
         for marker in (" -m pip --isolated --disable-pip-version-check download ", "--no-index"):
             command, = [cmd for cmd in commands if marker in cmd]

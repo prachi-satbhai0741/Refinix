@@ -1024,7 +1024,7 @@ def build_windows(args, work: Path, identity_file: Path, staged: Path,
     if args.signed["signing"] == "authenticode":
         # Inno signs the setup and its uninstaller with the same signer.
         template = subprocess.list2cmdline(windows_sign_argv(os.environ[WINDOWS_SIGN_COMMAND]))
-        template = template.replace("{file}", "$f")
+        template = template.replace("{file}", "$q$f$q")
         command += [f"/Srefinix={template}", "/DSignTool=refinix"]
     _check(command + [str(DESKTOP / "windows" / "refinix.iss")])
     setup = Path(args.out) / f"{base}.exe"

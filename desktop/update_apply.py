@@ -620,10 +620,21 @@ def _helper_source(database, journal: dict, bundle: Path | None) -> Path | None:
 
 def _flush_helper(bundle: Path, listing: dict) -> None:
     """Persist the verified tree before publishing its validation record."""
+    import stat
     for relative in listing["files"]:
         # FlushFileBuffers needs write access on Windows.
-        with (bundle / relative).open("r+b" if sys.platform == "win32" else "rb") as handle:
-            os.fsync(handle.fileno())
+        path = bundle / relative
+        windows = sys.platform == "win32"
+        mode = stat.S_IMODE(path.stat().st_mode) if windows else None
+        read_only = windows and not mode & stat.S_IWRITE
+        if read_only:
+            path.chmod(mode | stat.S_IWRITE)
+        try:
+            with path.open("r+b" if windows else "rb") as handle:
+                os.fsync(handle.fileno())
+        finally:
+            if read_only:
+                path.chmod(mode)
     if sys.platform != "win32":
         for folder, _, _ in os.walk(bundle, topdown=False):
             recovery._fsync_dir(Path(folder))

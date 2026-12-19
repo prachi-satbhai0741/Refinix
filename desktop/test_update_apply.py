@@ -594,6 +594,28 @@ class TestResume(Base):
 
 
 class TestLaunchGate(Base):
+    def test_windows_flush_temporarily_makes_read_only_helper_writable(self):
+        import stat
+        path = Path(self.dir.name) / "readonly-helper"
+        path.write_bytes(b"helper contents")
+        path.chmod(stat.S_IREAD)
+        try:
+            for error in (None, OSError("flush failed")):
+                original = stat.S_IMODE(path.stat().st_mode)
+                def flush(_fd):
+                    self.assertTrue(path.stat().st_mode & stat.S_IWRITE)
+                    if error:
+                        raise error
+                with patch.object(sys, "platform", "win32"), patch.object(os, "fsync", side_effect=flush):
+                    if error:
+                        with self.assertRaises(OSError):
+                            ua._flush_helper(path.parent, {"files": [path.name]})
+                    else:
+                        ua._flush_helper(path.parent, {"files": [path.name]})
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), original)
+        finally:
+            path.chmod(stat.S_IREAD | stat.S_IWRITE)
+
     def test_interrupted_helper_copy_is_never_published_and_can_be_retried(self):
         journal = self.prepared(hand_off=False)
         owner = self.lock()

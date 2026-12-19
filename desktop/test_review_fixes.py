@@ -37,6 +37,56 @@ class TestDesktopReviewFixes(unittest.TestCase):
         self.assertEqual([call.args for call in wakeup.call_args_list], [(41,), (17,)])
         self.assertEqual([call.args for call in close.call_args_list], [(41,), (40,)])
 
+    def test_signal_stop_is_idempotent_and_watcher_owns_read_end(self):
+        reading = threading.Event()
+        writer_closed = threading.Event()
+        reader_closed = threading.Event()
+        closers = {}
+        app = Mock()
+
+        def read(_fd, _size):
+            reading.set()
+            writer_closed.wait(5)
+            return b""
+
+        def close_fd(fd):
+            closers[fd] = threading.current_thread()
+            (writer_closed if fd == 41 else reader_closed).set()
+
+        with (patch.object(sys, "platform", "linux"),
+              patch("os.pipe", return_value=(40, 41)),
+              patch("os.set_blocking"),
+              patch("signal.set_wakeup_fd", side_effect=[17, RuntimeError("restore failed")]) as wakeup,
+              patch("signal.signal") as handler,
+              patch("os.read", side_effect=read),
+              patch("os.close", side_effect=close_fd) as close):
+            stop = shell._stop_on_sigterm(app)
+            try:
+                self.assertTrue(reading.wait(5))
+                with self.assertRaisesRegex(RuntimeError, "restore failed"):
+                    stop()
+                stop()
+                self.assertTrue(reader_closed.wait(5))
+            finally:
+                writer_closed.set()
+            self.assertEqual([call.args for call in wakeup.call_args_list], [(41,), (17,)])
+            self.assertEqual(handler.call_count, 2)
+            self.assertEqual([call.args for call in close.call_args_list], [(41,), (40,)])
+            self.assertIs(closers[41], threading.current_thread())
+            self.assertEqual(closers[40].name, "refinix-sigterm")
+        app.terminate.assert_not_called()
+
+    def test_signal_thread_start_failure_closes_both_pipe_ends(self):
+        with (patch.object(sys, "platform", "linux"),
+              patch("os.pipe", return_value=(40, 41)),
+              patch("os.set_blocking"),
+              patch("signal.set_wakeup_fd", return_value=17),
+              patch("signal.signal"),
+              patch("threading.Thread.start", side_effect=RuntimeError),
+              patch("os.close") as close):
+            shell._stop_on_sigterm(Mock())()
+        self.assertEqual([call.args for call in close.call_args_list], [(41,), (40,)])
+
     def test_native_picker_keeps_original_slot_and_accounts_for_excess(self):
         app = Mock()
         app._current_chat.side_effect = ["original", "later"]

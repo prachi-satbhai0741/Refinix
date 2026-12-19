@@ -4330,6 +4330,7 @@ function updateView(u) {
   if (updateBusy === 'checking') return { state: 'checking', label: 'Checking for updates…', detail: '' };
   if (updateBusy === 'importing') return { state: 'importing', label: 'Importing the update…', detail: '' };
   if (updateBusy === 'cancelling') return { state: 'cancelling', label: 'Cancelling the download…', detail: '' };
+  if (updateBusy === 'cancelling-install') return { state: 'cancelling', label: 'Cancelling the prepared update…', detail: '' };
   if (updateBusy === 'installing') {
     return { state: 'installing', label: 'Installing — Refinix will close and open again',
              detail: 'Your conversations, documents and models are kept.' };
@@ -4637,7 +4638,8 @@ async function updateStep(path, poll) {
   const d = lastStatus && lastStatus.updates && lastStatus.updates.download;
   if (path === '/v1/updates/download' && d
       && (d.state === 'running' || verifiedForOffer(d, lastStatus.updates.offer))) return;
-  setUpdateBusy(path.startsWith('/v1/updates/cancel') ? 'cancelling' : 'downloading');
+  setUpdateBusy(path === '/v1/updates/cancel-install' ? 'cancelling-install'
+    : path === '/v1/updates/cancel' ? 'cancelling' : 'downloading');
   try {
     await postJson(path, {});
   } catch (err) {
