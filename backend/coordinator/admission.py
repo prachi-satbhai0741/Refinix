@@ -76,12 +76,14 @@ def generates(observation: dict) -> bool:
 
 
 def _window(declared: int | None, requested: int | None) -> tuple[int, str]:
+    if not isinstance(declared, int) or isinstance(declared, bool) or declared <= 0:
+        declared = None
     if requested is not None:
         limit = declared if declared else DEFAULT_WINDOW
-        return max(MIN_WINDOW, min(requested, limit)), (
+        return min(limit, max(MIN_WINDOW, requested)), (
             "documented" if declared else "estimated")
     if declared:
-        return max(MIN_WINDOW, min(DEFAULT_WINDOW, declared)), "documented"
+        return min(DEFAULT_WINDOW, declared), "documented"
     return DEFAULT_WINDOW, "estimated"
 
 
@@ -103,10 +105,14 @@ def candidate(observation: dict, workflow: str, *,
     if needs is not None and (capabilities is None or needs not in capabilities):
         return None
     size, evidence = _window(observation.get("context_length"), window)
-    default = DEFAULT_OUTPUT[workflow]
-    maximum = max(default, size // 2)
-    if default > size or maximum > size:
+    # Keep the minimum window for structured decoders. Smaller models can
+    # still use plain Chat, including the limited document-reading route.
+    if workflow != inference_profiles.CHAT and size < DEFAULT_OUTPUT[workflow]:
         return None
+    maximum = size // 2
+    if maximum < 1:
+        return None
+    default = min(DEFAULT_OUTPUT[workflow], maximum)
     reasoning = (("disabled",) if workflow in REASONING_OFF_ONLY
                  or not offers_reasoning(observation)
                  else ("disabled", "enabled"))

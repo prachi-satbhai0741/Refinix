@@ -385,6 +385,7 @@ class ManagedEngine:
         self._ports = ports
         self._lock = threading.RLock()
         self.process = None
+        self._process_model: ModelFiles | None = None
         self.endpoint: Endpoint | None = None
         self.model: ModelFiles | None = None
         self.settings: LaunchSettings | None = None
@@ -470,15 +471,19 @@ class ManagedEngine:
                                        | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
         else:
             kwargs["start_new_session"] = True
-        with open(self.log_path, "wb") as log:
-            try:
-                self.process = self._spawn(args, stdout=log, **kwargs)
-            except OSError as exc:
-                raise EngineError("engine_failed", f"The Refinix engine would not start: {exc}")
-        self._record_process()
         endpoint = Endpoint("127.0.0.1", port, key, model.model_id,
                             runtime_version(manifest))
         try:
+            try:
+                with open(self.log_path, "wb") as log:
+                    self.process = self._spawn(args, stdout=log, **kwargs)
+                    self._process_model = model
+            except OSError as exc:
+                raise EngineError("engine_failed", f"The Refinix engine would not start: {exc}") from exc
+            try:
+                self._record_process()
+            except OSError as exc:
+                raise EngineError("engine_failed", f"Could not record engine ownership: {exc}") from exc
             self._await_ready(endpoint, model, cancelled=cancelled)
         except BaseException as failure:
             try:
@@ -550,8 +555,16 @@ class ManagedEngine:
                     "or end that process, then try again.")
                 raise self.last_error
             self.process = None
+            self._process_model = None
             self._forget_record()
             return True
+
+    def stop_model(self, model_id: str) -> None:
+        """Stop only if this model is still resident under the engine lock."""
+        with self._lock:
+            owned = self._process_model or self.model
+            if owned is not None and owned.model_id == model_id:
+                self.stop()
 
     @staticmethod
     def _end(process) -> bool:

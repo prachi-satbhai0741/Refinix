@@ -57,6 +57,30 @@ class SiteExportTests(unittest.TestCase):
                          {"index.html", "docs.html", "site.css", "docs.css", "CNAME",
                           ".nojekyll", "assets/intro video.mp4", "assets/deity.png"})
 
+    def test_exported_real_pages_describe_current_model_setup(self):
+        design = SCRIPT.parent.parent / "frontend/design"
+        for name in ("site.html", "docs.html", "site.css", "docs.css"):
+            shutil.copyfile(design / name, self.source / name)
+        for name in ("hero-poster.jpg", "hero-loop.webm", "hero-loop.mp4", "intro.webm",
+                     "intro-video-poster.jpg", "sun.png", "pillar.png", "evidence-loop.webm",
+                     "evidence-loop.mp4", "About US.png", "rokunin-sync-logo.png"):
+            (self.source / "assets" / name).write_bytes(b"synthetic media")
+        path, _data = self.beta_release()
+        result = subprocess.run(["sh", str(self.script), str(self.output), str(path)],
+                                cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        page = (self.output / "index.html").read_text(encoding="utf-8")
+        docs = (self.output / "docs.html").read_text(encoding="utf-8")
+        self.assertIn("Managed setup offers models", page)
+        self.assertIn("Auto selects", page)
+        self.assertIn("can manage its local llama.cpp", docs)
+        self.assertIn("reuse models already installed in Ollama", docs)
+        self.assertIn("You can pin an", docs)
+        self.assertIn("a compatible model may not", docs)
+        self.assertIn("device", docs)
+        self.assertIn("computers pending", page)
+        self.assertNotIn("Automatic model choice is", page + docs)
+
     def test_missing_required_asset_stops_export(self):
         (self.source / "assets/intro video.mp4").unlink()
         self.assertNotEqual(self.export().returncode, 0)

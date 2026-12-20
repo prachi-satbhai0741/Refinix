@@ -89,6 +89,7 @@ function page({ bridge } = {}) {
     document,
     window: {
       addEventListener(type, fn) { listeners[type] = fn; },
+      removeEventListener(type, fn) { if (listeners[type] === fn) delete listeners[type]; },
       location: { port: '8770' },
       pywebview: bridge ? { api: bridge } : undefined,
       /* app.js evaluates matchMedia at module scope: the panel breakpoints and
@@ -583,6 +584,82 @@ test('a model Auto avoids says why in the menu, before it is chosen', () => {
   assert.equal(reader.disabled, false, 'still the person\'s to choose');
   assert.match(reader.textContent, /Auto does not use it for Chat: its check here did not finish/);
   assert.doesNotMatch(plain.textContent, /Auto does not use it/);
+});
+
+test('a long model menu keeps every choice and follows the pill on resize', () => {
+  const p = page();
+  const pill = p.document.getElementById('model-pill');
+  let focused = false;
+  pill.focus = () => { focused = true; };
+  p.run(`
+    models = Array.from({ length: 80 }, (_, i) => ({
+      id: 'model-' + i, installed: true, enabled: true, eligible_scopes: ['code']
+    }));
+    modelSelections = { code: 'model-0' };
+    openModelPopover();
+  `);
+  const menu = p.document.body.children.at(-1);
+  assert.match(menu.textContent, /model-79/);
+  pill.getBoundingClientRect = () => ({ top: 54, right: 200 });
+  menu.getBoundingClientRect = () => ({ height: 160, width: 140 });
+  p.listeners.resize();
+  assert.equal(menu.style.top, '8px');
+  assert.equal(menu.style.left, '60px');
+  p.run('closeModelPopover(true)');
+  assert.ok(focused);
+  assert.equal(p.listeners.resize, undefined);
+  const css = readFileSync(`${DIR}/refinix.css`, 'utf8');
+  assert.match(css, /\.model-popover:not\(\.context-popover\)\s*\{[^}]*max-width:\s*calc\(100vw - 16px\)/);
+  assert.match(css, /\.model-popover[^{}]*\{[^}]*max-height:\s*calc\(100vh - 16px\)[^}]*overflow-y:\s*auto/);
+});
+
+test('the model menu respects both viewport margins when the window narrows', () => {
+  const p = page();
+  p.run(`
+    models = [{ id: 'model-0', installed: true, enabled: true, eligible_scopes: ['code'] }];
+    modelSelections = { code: 'model-0' };
+    window.innerWidth = 240;
+    openModelPopover();
+  `);
+  const pill = p.document.getElementById('model-pill');
+  const menu = p.document.body.children.at(-1);
+  pill.getBoundingClientRect = () => ({ top: 54, right: 200 });
+  menu.getBoundingClientRect = () => ({ height: 160, width: 140.4 });
+  p.listeners.resize();
+  assert.equal(menu.style.left, '59px');
+  p.run('window.innerWidth = 180');
+  p.listeners.resize();
+  assert.equal(menu.style.left, '31px');
+  assert.ok(parseFloat(menu.style.left) + 140.4 <= 180 - 8);
+  p.run('window.innerWidth = 150');
+  menu.getBoundingClientRect = () => ({ height: 160, width: 134 });
+  p.listeners.resize();
+  assert.equal(menu.style.left, '8px');
+});
+
+test('limited Documents pins are labelled and selectable without enabling OCR', () => {
+  const p = page();
+  p.run(`
+    models = [{ id: 'reader', installed: true, enabled: true,
+      eligible_scopes: ['chat'], limited_scopes: ['documents.generate'] }];
+    modelSelections = {};
+    appendModelChoices(document.body, 'documents.generate', 'Document model');
+    appendModelChoices(document.body, 'documents.ocr', 'OCR');
+  `);
+  const [docs, ocr] = p.document.body.children;
+  assert.equal(docs.children[2].disabled, false);
+  assert.match(docs.children[2].textContent, /limited.*plain Chat/i);
+  assert.equal(ocr.children[2].disabled, true);
+  const byId = p.document.getElementById.bind(p.document);
+  p.document.getElementById = (id) => id === 'code-composer' ? null : byId(id);
+  p.run(`
+    modelSelections = { 'documents.generate': 'reader' };
+    skillByChat.set(currentSlot(), { id: 'read-document', kind: 'document',
+      state: 'available', model_scope: 'chat' });
+    openModelPopover();
+  `);
+  const row = p.document.body.children.at(-1).children.find(el => el.className === 'mp-row');
+  assert.equal(row.children[1].disabled, false);
 });
 
 test('a Chat-backed document skill is not told its model is unavailable', () => {

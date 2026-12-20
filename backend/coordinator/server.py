@@ -338,7 +338,7 @@ class Coordinator:
             os_version=device.os_version()[0])
         # Model download, import and removal, started only by the person.
         self.provisioner = provisioning.Provisioner(
-            self.conn, self.state_path, unload=self._unload_model,
+            self.conn, self.state_path, reserve_removal=self._unload_model,
             busy=lambda: bool(self.active_jobs()))
         self.provisioner.writers = self.writers
         # Refinix-owned memory decisions across both runtimes, one at a time.
@@ -383,10 +383,10 @@ class Coordinator:
         return self._code_validation
 
     @staticmethod
-    def _unload_model(model_id: str) -> None:
+    def _unload_model(model_id: str):
+        import contextlib
         backend = runtime.managed_engine()
-        if backend is not None:
-            backend.unload(model_id)
+        return backend.reserve_removal(model_id) if backend is not None else contextlib.nullcontext()
 
     def installed_models(self) -> dict:
         """Refinix-engine install records, with each file's recorded identity.
@@ -1066,6 +1066,8 @@ class Coordinator:
                 "installed": True, "locations": [device.location_label(local=True)],
                 "state": lifecycle, "locality": item["locality"], "enabled": enabled,
                 "eligible_scopes": eligible,
+                "limited_scopes": (["documents.generate"] if "chat" in eligible
+                                   and "documents.generate" not in eligible else []),
                 "supported_scopes": list(entry.scopes if entry else ()),
                 "provenance": models.provenance(model_id, origin=origin, entry=entry),
                 "setup": None,
@@ -1111,6 +1113,9 @@ class Coordinator:
                    if (entry.engine == runtime.LLAMA_CPP and entry.files
                        and runtime.managed_engine() is not None)
                    or (entry.engine == runtime.OLLAMA and runtime.managed_engine() is None)]
+        pending_entries = self.provisioner.pending_entries()
+        pending_ids = {entry.id for entry in pending_entries}
+        offered.extend(pending_entries)
         reachable = {origin: bool(runtime.substate(state, origin).get("reachable"))
                      for origin in runtime.ORIGINS}
         for entry in offered:
@@ -1121,6 +1126,11 @@ class Coordinator:
                 lifecycle = models.UNAVAILABLE
             else:
                 lifecycle = models.ABSENT
+            setup = models.setup_action(entry.id, entry=entry) if lifecycle == models.ABSENT else None
+            if entry.id in pending_ids and setup is not None:
+                plan = self.provisioner.plan(entry.id)
+                setup.update(download_bytes=plan["download_bytes"],
+                             already_staged_bytes=plan["already_staged_bytes"], pending_plan=True)
             rows.append({
                 "key": key, "id": entry.id, "origin": entry.engine,
                 "runtime_label": router.ORIGIN_LABEL.get(entry.engine, entry.engine),
@@ -1131,8 +1141,7 @@ class Coordinator:
                 "enabled": self.model_enabled(key), "eligible_scopes": [],
                 "supported_scopes": list(entry.scopes),
                 "provenance": models.provenance(entry.id, origin=entry.engine, entry=entry),
-                "setup": (models.setup_action(entry.id)
-                          if lifecycle == models.ABSENT else None),
+                "setup": setup,
                 "selftests": models.selftest_view(recorded, model=key, digest=None),
                 "evidence": {}, "evidence_labels": admission.LABELS,
                 "selected_for": [scope for scope, chosen in resolved.items() if chosen == key],
@@ -1174,7 +1183,8 @@ class Coordinator:
             raise RequestError("that model name exists in both Ollama and the Refinix "
                                "engine; choose the exact one", 409)
         row = self._row(key) if key else None
-        if row is None or scope not in row["eligible_scopes"]:
+        if row is None or (scope not in row["eligible_scopes"]
+                           and scope not in row.get("limited_scopes", ())):
             # Ordered from the most fundamental reason outwards, so the message
             # names the thing that actually has to change.
             if row is None or not row["installed"]:
@@ -4160,7 +4170,7 @@ class Coordinator:
             # an allowlist: every entry can be chosen, larger ones with a warning.
             "categories": capacity.categories(
                 offered, inventory, memory,
-                free_disk=(self.hardware_facts or {}).get("disk_free_bytes"),
+                free_disk=self.provisioner.free_bytes(),
                 pending_bytes=self.provisioner.pending_bytes()),
             # What the person chose during setup, kept across launches.
             "setup": self.setup_state(),
@@ -4722,7 +4732,7 @@ class Handler(BaseHTTPRequestHandler):
                                    if payload.get("projector") else None),
                         projector_confirmed=payload.get("projector_confirmed") is True,
                         taken=c.provisioner.known_ids())
-                    c.provisioner.add_plan(entry)
+                    entry = c.provisioner.add_plan(entry)
                     return {"plan": c.provisioner.plan(entry.id),
                             "entry": entry.as_dict()}
                 self._hub(resolve)

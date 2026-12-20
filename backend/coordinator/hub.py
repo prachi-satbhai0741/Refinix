@@ -55,37 +55,47 @@ class HubError(RuntimeError):
 def _get(url: str, *, pool=None) -> dict | list:
     """One GET to the Hub API, refusing redirects off the Hub and huge replies."""
     from backend.coordinator import provisioning
-    pool = pool or provisioning._pool()
-    for _ in range(4):
-        parts = urlsplit(url)
-        if parts.scheme != "https" or parts.hostname != HOST:
-            raise HubError("unsafe_source", "Only https://huggingface.co is used.")
-        response = pool.request("GET", url, redirect=False, preload_content=False,
-                                headers={"User-Agent": "refinix-model-browse",
-                                         "Accept": "application/json"})
-        try:
-            if response.status in (301, 302, 307, 308):
-                location = response.headers.get("Location") or ""
-                url = location if location.startswith("https://") else \
-                    f"https://{HOST}{location}"
-                continue
-            if response.status == 401 or response.status == 403:
-                raise HubError("gated", "That repository needs a Hugging Face account "
-                                        "to open, which Refinix does not use.")
-            if response.status == 404:
-                raise HubError("not_found", "That repository or revision was not found.")
-            if response.status != 200:
-                raise HubError("bad_response", f"Hugging Face answered {response.status}.")
-            body = response.read(MAX_RESPONSE_BYTES + 1, decode_content=True)
-        finally:
-            response.release_conn()
-        if len(body) > MAX_RESPONSE_BYTES:
-            raise HubError("too_large", "Hugging Face's answer was unexpectedly large.")
-        try:
-            return json.loads(body)
-        except ValueError as exc:
-            raise HubError("bad_response", "Hugging Face's answer was not JSON.") from exc
-    raise HubError("bad_response", "Too many redirects.")
+    owned = pool is None
+    if owned:
+        pool = provisioning._pool()
+    try:
+        for _ in range(4):
+            parts = urlsplit(url)
+            if parts.scheme != "https" or parts.hostname != HOST:
+                raise HubError("unsafe_source", "Only https://huggingface.co is used.")
+            response = pool.request("GET", url, redirect=False, preload_content=False,
+                                    headers={"User-Agent": "refinix-model-browse",
+                                             "Accept": "application/json"})
+            complete = False
+            try:
+                if response.status in (301, 302, 307, 308):
+                    location = response.headers.get("Location") or ""
+                    url = location if location.startswith("https://") else \
+                        f"https://{HOST}{location}"
+                    continue
+                if response.status == 401 or response.status == 403:
+                    raise HubError("gated", "That repository needs a Hugging Face account "
+                                            "to open, which Refinix does not use.")
+                if response.status == 404:
+                    raise HubError("not_found", "That repository or revision was not found.")
+                if response.status != 200:
+                    raise HubError("bad_response", f"Hugging Face answered {response.status}.")
+                body = response.read(MAX_RESPONSE_BYTES + 1, decode_content=True)
+                complete = len(body) <= MAX_RESPONSE_BYTES
+            finally:
+                if not complete:
+                    response.close()
+                response.release_conn()
+            if len(body) > MAX_RESPONSE_BYTES:
+                raise HubError("too_large", "Hugging Face's answer was unexpectedly large.")
+            try:
+                return json.loads(body)
+            except ValueError as exc:
+                raise HubError("bad_response", "Hugging Face's answer was not JSON.") from exc
+        raise HubError("bad_response", "Too many redirects.")
+    finally:
+        if owned:
+            pool.clear()
 
 
 def search(query: str, *, pool=None, limit: int = 20) -> list[dict]:

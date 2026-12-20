@@ -810,8 +810,23 @@ function renderModelPill() {
     : 'This model is not available for this workflow.';
 }
 
+function positionModelPopover() {
+  const pill = $('model-pill');
+  if (!pill || !modelPopover) return;
+  const rect = pill.getBoundingClientRect();
+  const { width, height } = modelPopover.getBoundingClientRect();
+  let left = Math.max(8, rect.right - width);
+  if (typeof window.innerWidth === 'number' && window.innerWidth > 0) {
+    const maxLeft = Math.max(8, (window.innerWidth || 0) - width - 8);
+    left = Math.min(left, maxLeft);
+  }
+  modelPopover.style.left = `${Math.floor(left)}px`;
+  modelPopover.style.top = `${Math.round(Math.max(8, rect.top - height - 8))}px`;
+}
+
 function closeModelPopover(returnFocus) {
   if (!modelPopover) return;
+  window.removeEventListener('resize', positionModelPopover);
   modelPopover.remove();
   modelPopover = null;
   const pill = $('model-pill');
@@ -862,7 +877,9 @@ function openModelPopover() {
   toggle.setAttribute('role', 'switch');
   toggle.setAttribute('aria-labelledby', 'mp-reasoning-label');
   toggle.setAttribute('aria-checked', String(!!model?.reasoning));
-  toggle.disabled = !model?.eligible_scopes?.includes(modelScope());
+  const canChoose = model?.eligible_scopes?.includes(modelScope())
+    || model?.limited_scopes?.includes(modelScope());
+  toggle.disabled = !canChoose;
   const state = document.createElement('span');
   state.className = 'mp-state';
   state.textContent = model?.reasoning ? 'On' : 'Off';
@@ -872,7 +889,7 @@ function openModelPopover() {
 
   const note = document.createElement('p');
   note.className = 'mp-note';
-  note.textContent = model?.eligible_scopes?.includes(modelScope())
+  note.textContent = canChoose
     ? 'On lets the model work through the problem first. Slower, and it can use '
       + 'the whole reply budget before answering. Models without a reasoning '
       + 'switch run without one.'
@@ -896,16 +913,14 @@ function openModelPopover() {
     } catch (err) {
       notice('That setting could not be saved.', 'error', err.message);
     } finally {
-      toggle.disabled = !model?.eligible_scopes?.includes(modelScope());
+      toggle.disabled = !canChoose;
     }
   });
 
   document.body.append(box);
-  const rect = pill.getBoundingClientRect();
-  const height = box.getBoundingClientRect().height;
-  box.style.left = `${Math.round(Math.max(8, rect.right - box.offsetWidth))}px`;
-  box.style.top = `${Math.round(Math.max(8, rect.top - height - 8))}px`;
   modelPopover = box;
+  positionModelPopover();
+  window.addEventListener('resize', positionModelPopover);
   pill.setAttribute('aria-expanded', 'true');
   toggle.focus();
 }
@@ -1132,7 +1147,8 @@ function appendModelChoices(box, scope, labelText) {
     button.type = 'button';
     button.className = 'mp-model';
     const selected = !isAuto(scope) && modelSelections[scope] === modelKey(candidate);
-    const unavailable = !candidate.eligible_scopes?.includes(scope);
+    const limited = candidate.limited_scopes?.includes(scope);
+    const unavailable = !limited && !candidate.eligible_scopes?.includes(scope);
     button.dataset.selected = String(selected);
     button.setAttribute('role', 'radio');
     button.setAttribute('aria-checked', String(selected));
@@ -1150,7 +1166,7 @@ function appendModelChoices(box, scope, labelText) {
         ? `Documented for ${candidate.limited_to.map((r) => STRENGTH_WORDS[r] || r).join(', ')} only`
         : null;
     appendModelChoiceParts(button, selected, modelLabel(candidate),
-      unavailable ? `${location} — ${why}` : location);
+      unavailable ? `${location} — ${why}` : limited ? `${location} — limited to plain Chat` : location);
     if (caution && !unavailable) {
       const note = document.createElement('span');
       note.className = 'mp-model-caution';
@@ -3586,6 +3602,25 @@ async function runSelfTest(scope, button, model = null) {
   }
 }
 
+/* Preserve a focused action only while the same row and action still exist. */
+function focusedRowAction(host) {
+  const active = document.activeElement;
+  if (!active || !host.contains(active)) return null;
+  const row = active.closest('[data-refresh-key]');
+  const option = active.closest('[data-option-key]');
+  return row ? { key: row.dataset.refreshKey, option: option?.dataset.optionKey,
+    tag: active.tagName, text: active.textContent } : null;
+}
+
+function restoreRowAction(host, focus) {
+  if (!focus) return;
+  const row = Array.from(host.children).find((r) => r.dataset.refreshKey === focus.key);
+  const action = row && Array.from(row.querySelectorAll('button, summary')).find(
+    (a) => a.tagName === focus.tag && a.textContent === focus.text && !a.disabled
+      && a.closest('[data-option-key]')?.dataset.optionKey === focus.option);
+  action?.focus({ preventScroll: true });
+}
+
 function renderModelsCard(s) {
   const host = $('c-model-list');
   if (!host) return;
@@ -3608,10 +3643,15 @@ function renderModelsCard(s) {
       + 'unknown.' + (workers ? ` ${workers} model(s) are visible on a paired worker.` : '')
       + ' Refinix does not guess, and it does not download anything.';
 
+  const focus = focusedRowAction(host);
+  const expanded = new Set(Array.from(host.children)
+    .filter((row) => (row.querySelector?.('.model-details') || row.children[1])?.open)
+    .map((row) => row.dataset.refreshKey));
   host.replaceChildren();
   for (const model of list) {
     const li = document.createElement('li');
     li.dataset.state = model.state;
+    li.dataset.refreshKey = modelKey(model);
 
     const head = document.createElement('div');
     head.className = 'model-head';
@@ -3650,6 +3690,7 @@ function renderModelsCard(s) {
     // state to assistive technology by itself.
     const details = document.createElement('details');
     details.className = 'model-details';
+    details.open = expanded.has(li.dataset.refreshKey);
     const summary = document.createElement('summary');
     summary.textContent = 'Details';
     const dl = document.createElement('dl');
@@ -3684,13 +3725,22 @@ function renderModelsCard(s) {
     }
     // Refinix's own engine: download or import only when the person asks,
     // and show a download or import that is running or just ended.
-    const operation = (s.provisioning || {})[model.id];
+    const operation = model.origin === 'ollama' ? null : (s.provisioning || {})[model.id];
     if (operation) row.append(provisioningLine(model.id, operation));
-    if (model.setup?.kind === 'download' && operation?.state !== 'running') {
+    if (model.setup?.pending_plan && !operation) {
+      const pending = document.createElement('p');
+      pending.className = 'provisioning-line';
+      pending.textContent = model.setup.already_staged_bytes
+        ? `${gib(model.setup.already_staged_bytes)} GB staged; ready to resume.`
+        : 'Download plan saved; waiting for your confirmation.';
+      row.append(pending);
+    }
+    if (model.setup?.kind === 'download' && !['running', 'queued'].includes(operation?.state)) {
       const download = document.createElement('button');
       download.type = 'button';
       download.className = 'btn';
-      download.textContent = `Download (${gib(model.setup.download_bytes)} GB)`;
+      download.textContent = (operation && ['failed', 'cancelled'].includes(operation.state))
+        || model.setup.already_staged_bytes ? 'Resume download…' : `Download (${gib(model.setup.download_bytes)} GB)`;
       download.onclick = () => downloadModel(model.id, download);
       row.append(download);
       if (nativeBridge()?.choose_model_files) {
@@ -3755,6 +3805,7 @@ function renderModelsCard(s) {
       + 'even when the model itself is removed. A self-test shows a capability '
       + 'ran once here — it is not a measure of answer quality.';
   }
+  restoreRowAction(host, focus);
 }
 
 const gib = (bytes) => (Number(bytes || 0) / 1024 ** 3).toFixed(1);
@@ -4041,6 +4092,7 @@ function renderOllamaPanel(s) {
 /* Choices by kind of work. Any combination; downloads run one after another. */
 function categoryOption(option, s) {
   const li = document.createElement('li');
+  li.dataset.optionKey = option.key || option.id;
   li.dataset.state = option.installed ? 'installed' : 'absent';
   const name = document.createElement('span');
   name.className = 'model-id';
@@ -4079,6 +4131,9 @@ function categoryOption(option, s) {
 function renderCategories(s) {
   const host = $('o-categories');
   if (!host) return;
+  const focus = focusedRowAction(host);
+  const expanded = new Set(Array.from(host.children)
+    .filter((box) => box.dataset.expanded === 'true').map((box) => box.dataset.refreshKey));
   host.replaceChildren();
   const categories = (s.categories || []).filter(
     (c) => c.initial.length || c.more.length || c.id !== 'other');
@@ -4094,6 +4149,7 @@ function renderCategories(s) {
   for (const category of categories) {
     const box = document.createElement('section');
     box.className = 'category';
+    box.dataset.refreshKey = category.id;
     const head = document.createElement('h4');
     head.textContent = category.label;
     const detail = document.createElement('p');
@@ -4112,15 +4168,17 @@ function renderCategories(s) {
     if (category.more.length) {
       const more = document.createElement('ul');
       more.className = 'model-list';
-      more.hidden = true;
+      more.hidden = !expanded.has(category.id);
+      box.dataset.expanded = String(!more.hidden);
       more.append(...category.more.map((o) => categoryOption(o, s)));
       const toggle = document.createElement('button');
       toggle.type = 'button';
       toggle.className = 'btn';
-      toggle.textContent = `Show more (${category.more.length})`;
-      toggle.setAttribute('aria-expanded', 'false');
+      toggle.textContent = more.hidden ? `Show more (${category.more.length})` : 'Show fewer';
+      toggle.setAttribute('aria-expanded', String(!more.hidden));
       toggle.onclick = () => {
         more.hidden = !more.hidden;
+        box.dataset.expanded = String(!more.hidden);
         toggle.setAttribute('aria-expanded', String(!more.hidden));
         toggle.textContent = more.hidden ? `Show more (${category.more.length})` : 'Show fewer';
       };
@@ -4128,6 +4186,7 @@ function renderCategories(s) {
     }
     host.append(box);
   }
+  restoreRowAction(host, focus);
 }
 
 /* Browse Hugging Face: search, pick a file, see the pinned plan, then download. */

@@ -1,5 +1,7 @@
 # Independent findings and follow-up experiments
 
+[Batch 4](forensic-batch-4.md) records the NM01 commit and cancellation boundary and NM02 queue handoff fixes, including controlled thread regressions.
+
 [Batch 3](forensic-batch-3.md) records NR01–04 changes and the remaining host checks for registry recovery, signed entitlements and a fresh macOS setup.
 
 [Batch 2](forensic-batch-2.md) records the NC02, NC04, NC07 and NC08 fixes and verification, including the 50 and 500 turn query comparison.

@@ -710,6 +710,14 @@
   gap: var(--sp-3);
 }
 
+.model-popover:not(.context-popover) {
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .mp-name {
   margin: 0;
   font-size: 12px;

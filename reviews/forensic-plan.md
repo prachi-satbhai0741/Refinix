@@ -1,6 +1,6 @@
 # Remediation sequence and acceptance criteria
 
-Batch 0 is recorded at ff9408f and Batch 1 at f25cf50. The [Batch 2 review](forensic-batch-2.md) covers PR #99. Batch 3 has uncommitted local changes. Later batches, package exercises and policy decisions remain open. ID ranges below are inclusive. Use the [matrix](forensic-matrix.md) and [new findings](forensic-findings.md) for each failure oracle. Preserve failing examples before modifying behavior. Separate commits by invariant and review them before combining release evidence.
+Batch 0 is recorded at ff9408f and Batch 1 at f25cf50. The [Batch 2 review](forensic-batch-2.md) covers PR #99. [Batch 3](forensic-batch-3.md) is in the current baseline. [Batch 4](forensic-batch-4.md) has uncommitted local changes. Later batches, package exercises and policy decisions remain open. ID ranges below are inclusive. Use the [matrix](forensic-matrix.md) and [new findings](forensic-findings.md) for each failure oracle. Preserve failing examples before modifying behavior. Separate commits by invariant and review them before combining release evidence.
 
 ## 0 · Establish reliable gates
 
@@ -39,6 +39,8 @@ R12–14, R22, R27–30, R43–44, R68–69, R75–76, R83–84, R86–87, R90, 
 Exit on empty and incomplete publication rejection, package mix rejection, clean reproducible source selection, unchanged legacy credentials after failed migration and disposable N→N+1→rollback drills at every transition in [architecture](forensic-architecture.md). Include Mac ZIP swap and DMG identity, Windows registry, quoted paths, setup handles and locks, and Ubuntu root-managed retained packages. Preserve the last trusted app, data journal and rollback bytes until confirmation. Stop on ambiguous recovery. Require explicit approval for credential migration, signing, privileged drills, release metadata and any distribution action. Defer credential changes if pairing is unavailable in standalone. Never replace an existing release in place.
 
 ## 4 · Give model operations a single owner
+
+**Implemented locally and tested offline.** The [Batch 4 report](forensic-batch-4.md) records the 18 findings, LF reruns and outstanding runtime, transfer and WebView checks.
 
 R17, R34–35, R39, R45–47, R58, R60, R63, R66, R71, R73, R80–81, R85, NM01–02. Use [model chapter](forensic-models.md). Fix inherited runtime binding and owned-process cleanup first. Synchronize queue relinquishment and commit versus cancellation in provisioning.py. Share transfer semantics with hub.py only where protocols agree. Preserve valid partial prefixes and final verification. Reserve removal against inference and coalesce only identical immutable file checks. Derive limits and eligibility once for admission, UI, context and readiness. Fix Browse identity, pre-install status, popover, disk refresh and stale guide separately.
 

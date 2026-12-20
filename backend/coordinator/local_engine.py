@@ -28,6 +28,7 @@ import hashlib
 import os
 import stat
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -109,6 +110,8 @@ class FileChecks:
         self._hash = hasher
         self._known: dict[Path, tuple] = {}          # path -> (fingerprint, sha256)
         self._lock = threading.Lock()
+        self._checks = threading.Condition(self._lock)
+        self._checking: set[tuple] = set()
 
     def look(self, record: InstalledModel) -> tuple[str, str]:
         if not record.components:
@@ -142,18 +145,35 @@ class FileChecks:
             return state, detail
         for item in record.components:
             path = Path(item.path)
-            before = _fingerprint(path)
-            with self._lock:
-                known = self._known.get(path)
-            if known is not None and known[0] == before:
-                continue
-            digest = self._hash(path, cancelled)
-            if digest is None:
-                return None
-            if _fingerprint(path) != before:
-                return MISMATCH, f"{path.name} changed while it was being checked"
-            with self._lock:
-                self._known[path] = (before, digest)
+            with self._checks:
+                while True:
+                    if cancelled is not None and cancelled():
+                        return None
+                    before = _fingerprint(path)
+                    if not isinstance(before, tuple) or before[2] != item.size:
+                        return MISMATCH, f"{path.name} changed before it could be checked"
+                    known = self._known.get(path)
+                    if known is not None and known[0] == before:
+                        break
+                    key = (path, before)
+                    if key not in self._checking:
+                        self._checking.add(key)
+                        break
+                    self._checks.wait(0.1)
+                if known is not None and known[0] == before:
+                    continue
+            try:
+                digest = self._hash(path, cancelled)
+                if digest is None:
+                    return None
+                if _fingerprint(path) != before:
+                    return MISMATCH, f"{path.name} changed while it was being checked"
+                with self._checks:
+                    self._known[path] = (before, digest)
+            finally:
+                with self._checks:
+                    self._checking.discard(key)
+                    self._checks.notify_all()
         return self.look(record)
 
 
@@ -177,6 +197,7 @@ class LocalEngine:
         # one model with one set of settings, so a request for anything else
         # waits until these drain instead of stopping the engine under them.
         self._active: dict[tuple, int] = {}
+        self._removing: set[str] = set()
         self._turn = threading.Condition()
         self.switch_wait_seconds = SWITCH_WAIT_SECONDS
 
@@ -192,6 +213,8 @@ class LocalEngine:
         deadline = time.monotonic() + self.switch_wait_seconds
         with self._turn:
             while any(count and other != lease for other, count in self._active.items()):
+                if lease[0] in self._removing:
+                    raise unavailable(f"{lease[0]} is being removed.")
                 if should_cancel is not None and should_cancel():
                     return False
                 if time.monotonic() >= deadline:
@@ -201,6 +224,10 @@ class LocalEngine:
                         f"The Refinix engine is still serving {busy}; this request "
                         "waited for it to finish and was not started. Try again.")
                 self._turn.wait(0.25)
+            if lease[0] in self._removing:
+                raise unavailable(f"{lease[0]} is being removed.")
+            if should_cancel is not None and should_cancel():
+                return False
             self._active[lease] = self._active.get(lease, 0) + 1
             return True
 
@@ -310,6 +337,8 @@ class LocalEngine:
             yield "cancelled", {}
             return
         try:
+            if self.registry().get(model_id) != record:
+                raise unavailable(f"{model_id} changed while waiting for the engine.")
             # The bytes about to be loaded (or already loaded) are the installed
             # bytes, read now rather than remembered from the install record.
             checked = self.checks.confirm(record, cancelled=should_cancel)
@@ -405,6 +434,22 @@ class LocalEngine:
                     "beside the workspace.")
         return None
 
+    @contextmanager
+    def reserve_removal(self, model_id: str):
+        """Exclude new leases until the caller has deleted the model."""
+        with self._turn:
+            if model_id in self._removing or any(
+                    count and lease[0] == model_id for lease, count in self._active.items()):
+                raise engine.EngineError("engine_in_use", f"{model_id} is in use.")
+            self._removing.add(model_id)
+        try:
+            self.unload(model_id)
+            yield
+        finally:
+            with self._turn:
+                self._removing.remove(model_id)
+                self._turn.notify_all()
+
     def unload(self, model_id: str) -> None:
         """Stop an engine serving `model_id`.
 
@@ -420,9 +465,8 @@ class LocalEngine:
             raise engine.EngineError(
                 "engine_in_use", f"{model_id} is answering a request; wait for it "
                 "to finish or stop it first.")
-        if self.engine is not None and self.engine.model is not None \
-                and self.engine.model.model_id == model_id:
-            self.engine.stop()
+        if self.engine is not None:
+            self.engine.stop_model(model_id)
 
     def stop(self) -> bool:
         return self.engine.stop() if self.engine is not None else False

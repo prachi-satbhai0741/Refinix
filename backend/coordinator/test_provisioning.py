@@ -72,6 +72,9 @@ class Response:
     def release_conn(self):
         pass
 
+    def close(self):
+        pass
+
 
 class Pool:
     """Serves BODIES, honouring Range unless told not to, and scripted redirects."""
@@ -82,7 +85,7 @@ class Pool:
         self.on_chunk = on_chunk
         self.requests = []
 
-    def request(self, method, url, headers=None, redirect=True, preload_content=True):
+    def request(self, method, url, headers=None, redirect=True, preload_content=True, **kwargs):
         self.requests.append((url, dict(headers or {})))
         if url in self.redirects:
             return Response(302, headers={"Location": self.redirects[url]})
@@ -92,7 +95,9 @@ class Pool:
         start = 0
         if headers and "Range" in headers and self.honour_range:
             start = int(headers["Range"].split("=")[1].rstrip("-"))
-            return Response(206, body[start:], on_chunk=self.on_chunk)
+            return Response(206, body[start:],
+                            headers={"Content-Range": f"bytes {start}-{len(body)-1}/{len(body)}"},
+                            on_chunk=self.on_chunk)
         return Response(200, body, on_chunk=self.on_chunk)
 
 

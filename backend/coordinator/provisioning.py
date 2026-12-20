@@ -14,8 +14,9 @@ ending in the same verified install record (`db.record_model_install`):
 * **Removal** unloads the model, forgets its record and deletes its folder.
   Chats, documents and history are workspace data and are never touched.
 
-Nothing here runs on its own: no startup check, no background refresh, no
-automatic retry. Only HTTPS is followed, including every redirect. The person
+Nothing here runs on its own: no startup check, no background refresh.
+Bounded retries only continue a person's active transfer. Only HTTPS is
+followed, including every redirect. The person
 sees source, licence, revision, size and SHA-256 before confirming (the
 catalogue's `as_dict`).
 
@@ -26,13 +27,16 @@ and report through `state()`, which the status read includes.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+import re
 import shutil
 import ssl
 import sys
 import threading
 import time
-from dataclasses import dataclass, field
+from contextlib import ExitStack, nullcontext
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
@@ -45,6 +49,7 @@ CHUNK = 1024 * 1024
 # disk the workspace database and logs live on.
 DISK_MARGIN_BYTES = 1024 ** 3
 MAX_REDIRECTS = 10
+MAX_STREAM_RETRIES = 3
 ENGINE = "llama.cpp"
 
 # The operating system's own root certificate files. A packaged Python's
@@ -75,6 +80,7 @@ class Operation:
     error_code: str | None = None
     started_at: float = field(default_factory=time.time)
     finished_at: float | None = None
+    committing: bool = field(default=False, repr=False)
     cancel: threading.Event = field(default_factory=threading.Event, repr=False)
 
     def as_dict(self) -> dict:
@@ -138,10 +144,13 @@ class Provisioner:
     """Download, import and removal for one workspace's managed models."""
 
     def __init__(self, conn, state_path: Path, *, unload=None, busy=None,
-                 pool=None, disk_usage=shutil.disk_usage):
+                 pool=None, disk_usage=shutil.disk_usage, reserve_removal=None):
         self.conn = conn
         self.root = db.models_root(state_path)
         self.unload = unload or (lambda model_id: None)    # stop an engine serving it
+        self.reserve_removal = reserve_removal or (lambda _model_id: nullcontext())
+        self._removing: set[str] = set()
+        self._removal_active: set[str] = set()
         self.busy = busy or (lambda: False)                # True while jobs are running
         self._pool = pool
         self._disk_usage = disk_usage
@@ -168,23 +177,89 @@ class Provisioner:
                 raise ProvisioningError("unsafe_source",
                                         f"{item.name} has no pinned HTTPS source and SHA-256.")
         with self._lock:
+            known = self._known_entries()
+            for previous in known.values():
+                if (previous.repo, previous.revision, previous.files) == (
+                        entry.repo, entry.revision, entry.files):
+                    if previous.id in self._removing:
+                        raise ProvisioningError("in_progress", "That model is being removed.")
+                    return previous
+            known_ids = set(known) | {r["model_id"] for r in db.model_installs(self.conn)}
+            if entry.id in known_ids:
+                model_id = models.managed_id_for(entry.repo, entry.files[0].name,
+                                                 entry.revision, known_ids)
+                entry = replace(entry, id=model_id, manifest_sha256=models.manifest_digest(
+                    model_id, entry.revision, entry.files))
+            if entry.id in self._removing:
+                raise ProvisioningError("in_progress", "That model is being removed.")
+            folder = self.root / STAGING / entry.id
+            folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+            temporary = folder / "plan.json.part"
+            temporary.write_text(models.record_source(entry, "download from"), encoding="utf-8")
+            replace_with_retry(temporary, folder / "plan.json")
             self._plans[entry.id] = entry
-        folder = self.root / STAGING / entry.id
-        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-        temporary = folder / "plan.json.part"
-        temporary.write_text(models.record_source(entry, "download from"), encoding="utf-8")
-        replace_with_retry(temporary, folder / "plan.json")
-        return entry
+            return entry
+
+    def _known_entries(self) -> dict[str, models.Entry]:
+        """Resolved entries in the workspace; call with the plan lock held."""
+        entries = dict(self._plans)
+        for folder in (self.root / STAGING).glob("*/plan.json"):
+            if folder.parent.name not in entries:
+                entry = self._staged_plan(folder.parent.name)
+                if entry is not None:
+                    entries[entry.id] = entry
+        for row in db.model_installs(self.conn):
+            entry = models.entry_from_record(row)
+            if entry is not None:
+                entries[entry.id] = entry
+        return entries
+
+    def pending_entries(self) -> list[models.Entry]:
+        with self._lock:
+            installed = {r["model_id"] for r in db.model_installs(self.conn)}
+            return [entry for entry in self._known_entries().values()
+                    if entry.id not in installed and entry.id not in models.BY_ID]
 
     def known_ids(self) -> set[str]:
         with self._lock:
-            planned = set(self._plans)
-        return planned | {r["model_id"] for r in db.model_installs(self.conn)}
+            return set(self._known_entries()) | {r["model_id"] for r in db.model_installs(self.conn)}
+
+    def free_bytes(self) -> int | None:
+        try:
+            return int(self._disk_usage(self.root if self.root.exists()
+                                        else self.root.parent).free)
+        except OSError:
+            return None
 
     # -- what the interface reads ------------------------------------------
     def state(self) -> dict:
         with self._lock:
-            return {k: v.as_dict() for k, v in self._operations.items()}
+            state = {k: v.as_dict() for k, v in self._operations.items()}
+            for entry in self._known_entries().values():
+                path = self.root / STAGING / entry.id / "operation.json"
+                if entry.id in state or not path.is_file():
+                    continue
+                try:
+                    prior = json.loads(path.read_text(encoding="utf-8"))
+                    if prior["state"] in ("queued", "running"):
+                        prior["state"] = "cancelled"
+                    if prior["state"] in ("cancelled", "failed"):
+                        state[entry.id] = prior
+                except (OSError, ValueError, TypeError, KeyError):
+                    continue
+            return state
+
+    def _save_plan_operation(self, operation: Operation) -> None:
+        folder = self.root / STAGING / operation.model_id
+        if not (folder / "plan.json").is_file():
+            return
+        temporary = folder / "operation.json.part"
+        try:
+            temporary.write_text(json.dumps(operation.as_dict()), encoding="utf-8")
+            replace_with_retry(temporary, folder / "operation.json")
+        except OSError:
+            # The plan and verified partial bytes still support manual retry.
+            pass
 
     def plan(self, model_id: str) -> dict:
         """What a download of `model_id` would do, for the confirmation step."""
@@ -289,11 +364,12 @@ class Provisioner:
                                if op is not operation]
                 operation.state = "cancelled"
                 operation.finished_at = time.time()
+                self._save_plan_operation(operation)
                 return {"model_id": model_id, "cancelled": True}
-        if operation is None or operation.state != "running":
-            return {"model_id": model_id, "cancelled": False}
-        operation.cancel.set()
-        return {"model_id": model_id, "cancelled": True}
+            if operation is None or operation.state != "running" or operation.committing:
+                return {"model_id": model_id, "cancelled": False}
+            operation.cancel.set()
+            return {"model_id": model_id, "cancelled": True}
 
     def active(self) -> list[str]:
         """Models with a download or import running or waiting to start."""
@@ -305,52 +381,68 @@ class Provisioner:
         """Until every running and queued operation has finished."""
         deadline = None if timeout is None else time.monotonic() + timeout
         while True:
-            thread = self._thread
+            # _start publishes only a successfully started thread under this lock.
+            with self._lock:
+                thread = self._thread
             if thread is None:
                 return
             remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
             thread.join(remaining)
             with self._lock:
-                if self._thread is thread and not self._queue:
+                if self._thread is None:
                     return
             if deadline is not None and time.monotonic() >= deadline:
                 return
 
     # -- removal -----------------------------------------------------------
     def remove(self, model_id: str) -> dict:
-        """Forget and delete one installed model, after it is unloaded."""
+        """Forget and delete one installed model, after reserving its files."""
         with self._lock:
             running = self._operations.get(model_id)
-            if running is not None and running.state in ("running", "queued"):
+            if model_id in self._removal_active or (
+                    running is not None and running.state in ("running", "queued")):
                 raise ProvisioningError("in_progress",
-                                        "Cancel the download or import first.")
-        if self.busy():
-            raise ProvisioningError(
-                "in_use", "Work is running. Remove the model when it has finished.")
-        self._entry(model_id)
-        folder = self.root / model_id
-        if db.get_model_install(self.conn, model_id) is None and not folder.exists():
-            raise ProvisioningError("not_installed", f"{model_id} is not installed.")
+                                        "Wait for the current model operation to finish.")
+            previously_pending = model_id in self._removing
+            self._removing.add(model_id)
+            self._removal_active.add(model_id)
+        cleanup_pending = previously_pending
         try:
-            self.unload(model_id)
-        except Exception as exc:                           # noqa: BLE001
-            # Removing files from under an engine that would not stop would
-            # report a removal that did not happen. Nothing is changed.
-            raise ProvisioningError(
-                "unload_failed",
-                f"{model_id} could not be unloaded, so nothing was removed: {exc}") from exc
-        # Record first: a crash after this leaves an unreferenced folder, which
-        # removing the model again deletes; never a record without its files.
-        # Nothing deletes model folders on its own: a folder without a record
-        # may hold verified files from an interrupted download, and the next
-        # download reuses them after re-reading them.
-        db.delete_model_install(self.conn, model_id)
-        shutil.rmtree(folder, ignore_errors=True)
-        shutil.rmtree(self.root / STAGING / model_id, ignore_errors=True)
-        with self._lock:
-            self._operations.pop(model_id, None)
-        return {"model_id": model_id, "removed": True,
-                "files_left": folder.exists()}
+            if self.busy():
+                raise ProvisioningError(
+                    "in_use", "Work is running. Remove the model when it has finished.")
+            if not previously_pending:
+                self._entry(model_id)
+            folder = self.root / model_id
+            staging = self.root / STAGING / model_id
+            if (not previously_pending and db.get_model_install(self.conn, model_id) is None
+                    and not folder.exists()):
+                raise ProvisioningError("not_installed", f"{model_id} is not installed.")
+            with ExitStack() as reservation:
+                try:
+                    reservation.enter_context(self.reserve_removal(model_id))
+                    self.unload(model_id)
+                except Exception as exc:
+                    raise ProvisioningError(
+                        "unload_failed",
+                        f"{model_id} could not be unloaded, so nothing was removed: {exc}") from exc
+                # Delete the record first; interrupted cleanup leaves only
+                # unreferenced files and can be retried explicitly.
+                db.delete_model_install(self.conn, model_id)
+                cleanup_pending = True
+                shutil.rmtree(folder, ignore_errors=True)
+                shutil.rmtree(staging, ignore_errors=True)
+                cleanup_pending = folder.exists() or staging.exists()
+                with self._lock:
+                    self._operations.pop(model_id, None)
+                    self._plans.pop(model_id, None)
+                return {"model_id": model_id, "removed": True,
+                        "files_left": cleanup_pending}
+        finally:
+            with self._lock:
+                self._removal_active.remove(model_id)
+                if not cleanup_pending:
+                    self._removing.discard(model_id)
 
     # -- internals ---------------------------------------------------------
     def _entry(self, model_id: str) -> models.Entry:
@@ -375,26 +467,38 @@ class Provisioner:
         path = self.root / STAGING / model_id / "plan.json"
         try:
             text = path.read_text(encoding="utf-8")
-        except OSError:
+        except (OSError, UnicodeError):
             return None
         entry = models.entry_from_record({"model_id": model_id, "source": text,
                                           "manifest_sha256": None})
-        if entry is None:
+        # Status now enumerates all staged folders. A damaged plan must not
+        # break unrelated rows or expose a download with incomplete pins.
+        if (entry is None or not entry.files or entry.files[0].role != "weights"
+                or not isinstance(entry.revision, str)
+                or not re.fullmatch(r"[0-9a-f]{40}", entry.revision)):
             return None
+        for item in entry.files:
+            if (not item.name.lower().endswith(".gguf") or "/" in item.name
+                    or "\\" in item.name or ":" in item.name or "\0" in item.name
+                    or item.size <= 0 or not re.fullmatch(r"[0-9a-f]{64}", item.sha256)
+                    or not item.url.startswith("https://")):
+                return None
         manifest = models.manifest_digest(model_id, entry.revision, entry.files)
-        from dataclasses import replace
         return replace(entry, manifest_sha256=manifest)
 
     def _begin(self, operation: Operation, work) -> None:
         """Start now, or queue behind the one running: one at a time, in order."""
         with self._lock:
+            if operation.model_id in self._removing:
+                raise ProvisioningError("in_progress", "This model is being removed.")
             current = self._operations.get(operation.model_id)
             if current is not None and current.state in ("running", "queued"):
                 raise ProvisioningError("in_progress",
                                         f"{operation.model_id} is already being set up.")
             self._operations[operation.model_id] = operation
-            if self._thread is not None and self._thread.is_alive():
+            if self._thread is not None:
                 operation.state = "queued"
+                self._save_plan_operation(operation)
                 self._queue.append((operation, work))
                 return
             self._start(operation, work)
@@ -403,6 +507,7 @@ class Provisioner:
         """Run one operation on the provisioning thread. Holds `_lock`."""
         operation.state = "running"
         operation.started_at = time.time()
+        self._save_plan_operation(operation)
 
         def run():
             try:
@@ -411,27 +516,36 @@ class Provisioner:
                         work()
                 else:
                     work()
-                if operation.cancel.is_set():
-                    operation.state = "cancelled"
-                else:
-                    operation.state = "done"
-            except ProvisioningError as exc:
-                operation.state = "failed"
-                operation.error, operation.error_code = str(exc), exc.code
-            except Exception as exc:                       # noqa: BLE001
-                operation.state = "failed"
-                operation.error = f"{type(exc).__name__}: {exc}"
-                operation.error_code = "failed"
-            finally:
-                operation.finished_at = time.time()
                 with self._lock:
-                    if self._queue:
+                    operation.state = "cancelled" if operation.cancel.is_set() else "done"
+            except Exception as exc:                       # noqa: BLE001
+                with self._lock:
+                    if operation.cancel.is_set():
+                        operation.state = "cancelled"
+                    else:
+                        operation.state = "failed"
+                        operation.error = str(exc) if isinstance(exc, ProvisioningError) else f"{type(exc).__name__}: {exc}"
+                        operation.error_code = exc.code if isinstance(exc, ProvisioningError) else "failed"
+            finally:
+                with self._lock:
+                    operation.finished_at = time.time()
+                    self._save_plan_operation(operation)
+                    self._thread = None
+                    while self._queue and self._thread is None:
                         following, following_work = self._queue.pop(0)
                         self._start(following, following_work)
 
-        self._thread = threading.Thread(target=run, name="refinix-provisioning",
-                                        daemon=True)
-        self._thread.start()
+        try:
+            thread = threading.Thread(target=run, name="refinix-provisioning", daemon=True)
+            thread.start()
+        except (RuntimeError, OSError) as exc:
+            operation.state = "failed"
+            operation.error = f"{type(exc).__name__}: {exc}"
+            operation.error_code = "failed"
+            operation.finished_at = time.time()
+            self._save_plan_operation(operation)
+            return
+        self._thread = thread
 
     def _final(self, entry: models.Entry, item: models.ModelFile) -> Path:
         return self.root / entry.id / item.name
@@ -467,7 +581,11 @@ class Provisioner:
         self._final(entry, item).unlink()
         return False
 
-    def _record(self, entry: models.Entry, source: str) -> None:
+    def _record(self, entry: models.Entry, source: str, operation: Operation) -> None:
+        with self._lock:
+            if operation.cancel.is_set():
+                return
+            operation.committing = True
         # Every file, in recorded order: a split model's parts are all kept,
         # and the first `weights` file is the one the engine is given.
         files = [{"role": f.role, "name": f.name, "path": f"{entry.id}/{f.name}",
@@ -483,6 +601,14 @@ class Provisioner:
         shutil.rmtree(self.root / STAGING / entry.id, ignore_errors=True)
 
     def _download(self, entry: models.Entry, operation: Operation) -> None:
+        pool = self._pool if self._pool is not None else _pool()
+        try:
+            self._download_files(entry, operation, pool)
+        finally:
+            if self._pool is None:
+                pool.clear()
+
+    def _download_files(self, entry: models.Entry, operation: Operation, pool) -> None:
         (self.root / entry.id).mkdir(parents=True, exist_ok=True, mode=0o700)
         for item in entry.files:
             operation.file = item.name
@@ -493,13 +619,13 @@ class Provisioner:
                 return
             staged = self._staged(entry, item)
             staged.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            if not self._fetch(item, staged, operation):
+            if not self._fetch(item, staged, operation, pool):
                 return                                     # cancelled; staged bytes kept
             _durable_replace(staged, self._final(entry, item))
         operation.file = None
-        self._record(entry, f"download from {entry.source}")
+        self._record(entry, f"download from {entry.source}", operation)
 
-    def _fetch(self, item: models.ModelFile, staged: Path, operation: Operation) -> bool:
+    def _fetch(self, item: models.ModelFile, staged: Path, operation: Operation, pool) -> bool:
         """Stream one pinned file into `staged`; True when complete and verified."""
         base = operation.bytes_done
         have = staged.stat().st_size if staged.exists() else 0
@@ -514,54 +640,97 @@ class Provisioner:
         operation.bytes_done = base + have
         if have == item.size:
             return self._check(item, staged, digest, have)
-        pool = self._pool or _pool()
-        url, response = item.url, None
+        from urllib3.exceptions import (ConnectTimeoutError, ProtocolError,
+                                        ReadTimeoutError, IncompleteRead)
+        for attempt in range(MAX_STREAM_RETRIES + 1):
+            if operation.cancel.is_set():
+                return False
+            response = None
+            complete = False
+            try:
+                response = self._request_file(item.url, have, operation, pool)
+                if response is None:
+                    return False
+                if operation.cancel.is_set():
+                    return False
+                if response.status in (502, 503, 504) and attempt < MAX_STREAM_RETRIES:
+                    response.close()
+                    response.release_conn()
+                    response = None
+                    operation.cancel.wait(1 << attempt)
+                    continue
+                if have and response.status == 200:
+                    # The server ignored the range: start this file again.
+                    staged.unlink()
+                    have, digest = 0, hashlib.sha256()
+                    operation.bytes_done = base
+                elif have and response.status == 206:
+                    expected = f"bytes {have}-{item.size - 1}/{item.size}"
+                    if response.headers.get("Content-Range") != expected:
+                        raise ProvisioningError("bad_response", "Invalid Content-Range for the pinned file.")
+                elif have or response.status != 200:
+                    raise ProvisioningError("bad_response", f"The server answered {response.status}.")
+                with open(staged, "ab") as handle:
+                    try:
+                        # read1 yields currently available bytes rather than accumulating
+                        # an entire chunk before the cancellation check. The transport's
+                        # short inactivity timeout also bounds a stalled read.
+                        read_one = getattr(response, "read1", None)
+                        blocks = iter(lambda: read_one(CHUNK), b"") if read_one else response.stream(CHUNK)
+                        for block in blocks:
+                            if operation.cancel.is_set():
+                                return False
+                            if have + len(block) > item.size:
+                                raise ProvisioningError("size_mismatch", f"{item.name} is larger than its pin.")
+                            handle.write(block)
+                            digest.update(block)
+                            have += len(block)
+                            operation.bytes_done = base + have
+                    finally:
+                        handle.flush()
+                        os.fsync(handle.fileno())
+                complete = True
+            except (ConnectTimeoutError, ProtocolError, ReadTimeoutError, IncompleteRead):
+                if operation.cancel.is_set():
+                    return False
+                if attempt == MAX_STREAM_RETRIES:
+                    raise
+            finally:
+                if response is not None:
+                    if not complete:
+                        response.close()
+                    response.release_conn()
+            if operation.cancel.is_set():
+                return False
+            if have == item.size:
+                return self._check(item, staged, digest, have)
+            if attempt == MAX_STREAM_RETRIES:
+                raise ProvisioningError("bad_response", "The download ended before the pinned size.")
+        raise AssertionError("unreachable")
+
+    @staticmethod
+    def _request_file(url, have, operation, pool):
+        import urllib3
         headers = {"Range": f"bytes={have}-"} if have else {}
         for _ in range(MAX_REDIRECTS + 1):
+            if operation.cancel.is_set():
+                return None
             response = pool.request("GET", url, headers=headers, redirect=False,
-                                    preload_content=False)
-            if response.status in (301, 302, 303, 307, 308):
-                location = response.headers.get("Location")
-                response.drain_conn()
-                response.release_conn()
-                if not location:
-                    raise ProvisioningError("bad_response", "A redirect had no target.")
-                url = urljoin(url, location)
-                if urlsplit(url).scheme != "https":
-                    raise ProvisioningError("unsafe_source",
-                                            "The download was redirected away from HTTPS.")
-                continue
-            break
-        else:
-            raise ProvisioningError("bad_response", "Too many redirects.")
-        try:
-            if have and response.status == 200:
-                # The server ignored the range: start this file again.
-                staged.unlink()
-                have, digest = 0, hashlib.sha256()
-                operation.bytes_done = base
-            elif have and response.status != 206:
-                raise ProvisioningError("bad_response",
-                                        f"The server answered {response.status}.")
-            elif not have and response.status != 200:
-                raise ProvisioningError("bad_response",
-                                        f"The server answered {response.status}.")
-            with open(staged, "ab") as handle:
-                for block in response.stream(CHUNK):
-                    if operation.cancel.is_set():
-                        return False
-                    have += len(block)
-                    if have > item.size:
-                        raise ProvisioningError("size_mismatch",
-                                                f"{item.name} is larger than its pin.")
-                    handle.write(block)
-                    digest.update(block)
-                    operation.bytes_done = base + have
-                handle.flush()
-                os.fsync(handle.fileno())
-        finally:
+                                    preload_content=False, retries=False,
+                                    timeout=urllib3.Timeout(connect=20, read=5))
+            if response.status not in (301, 302, 303, 307, 308):
+                return response
+            location = response.headers.get("Location")
+            response.close()
             response.release_conn()
-        return self._check(item, staged, digest, have)
+            if operation.cancel.is_set():
+                return None
+            if not location:
+                raise ProvisioningError("bad_response", "A redirect had no target.")
+            url = urljoin(url, location)
+            if urlsplit(url).scheme != "https":
+                raise ProvisioningError("unsafe_source", "The download was redirected away from HTTPS.")
+        raise ProvisioningError("bad_response", "Too many redirects.")
 
     @staticmethod
     def _check(item, staged: Path, digest, have: int) -> bool:
@@ -615,4 +784,4 @@ class Provisioner:
                 ("These files did not match any pinned file and were not kept: "
                  + ", ".join(unmatched) + ". " if unmatched else "")
                 + "Still needed: " + ", ".join(missing) + ".")
-        self._record(entry, "imported from files chosen on this computer")
+        self._record(entry, "imported from files chosen on this computer", operation)

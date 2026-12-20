@@ -1,5 +1,7 @@
 # Worker, validation and remote execution checkpoint
 
+[Batch 4](forensic-batch-4.md) addresses R60 in the standalone model menu. Native WebView testing remains open. The worker and sandbox findings retain their separate verification gates.
+
 At cc5de37, PROJECT §§9, 12, 21 and 23, security §§4 and 8 and worker-operations lines 33–37 govern. Standalone users on Ubuntu can reach the local validation branch when qualified. R07 and R08 belong in that gate despite review grouping. R60 affects every desktop. All other rows block or inform future mesh qualification only. Mesh denotes any coordinator OS with a paired worker, managed denotes Linux K3s. No release or current cluster observation is implied.
 
 In the tables W/ expands to backend/worker/, C/ to backend/coordinator/, K/ to deploy/k3s/. References are inclusive. S means source reasoning with high confidence in the code branch, M indicates a conditional platform inference with medium confidence, F is synthetic fault observation as detailed below. Tests in the next section are proposed assertions. Risk and effort are estimates. Assume a single affected attempt unless broader scope is given.
