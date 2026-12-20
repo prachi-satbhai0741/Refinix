@@ -210,17 +210,17 @@
             </div>
             <div>
               <dt>A local model engine</dt>
-              <dd>The current build talks to Ollama on this computer over
-                  <code>127.0.0.1</code>, with models pulled separately. The Beta
-                  is meant to manage its engine and models for you, without a
-                  terminal.</dd>
+              <dd>Refinix can manage its local llama.cpp engine and model files,
+                  or reuse models already installed in Ollama without copying them.
+                  Both local engines use the loopback address <code>127.0.0.1</code>.</dd>
             </div>
             <div>
               <dt>At least one open-weight model</dt>
-              <dd>Refinix runs a model only for workflows it is qualified for
-                  (tested end to end on named hardware), so installed does not
-                  mean supported. The model button marks one that is not
-                  available.</dd>
+              <dd>Refinix checks whether an installed model is compatible with the
+                  requested workflow and available resources. Settings distinguishes
+                  compatibility, checks performed on this computer and measured
+                  results from named hardware. The model button marks models
+                  unavailable for the current workflow.</dd>
             </div>
             <div>
               <dt>No internet connection</dt>
@@ -249,8 +249,10 @@
             </li>
             <li>
               <b>Open Refinix and let it look around</b>
-              On first launch it checks this computer for a model engine and
-              reports what it found. The line at the bottom-left of the window
+              On first launch it checks this computer for available models and
+              resources. In managed setup, choose a model to download after reviewing
+              its source, licence and size, import matching files, or use existing
+              Ollama models. Downloads begin after confirmation. The line at the bottom-left of the window
               is the short version: <em>Ready on this computer</em> means the
               engine answered and the selected model is eligible for local Chat.
             </li>
@@ -258,8 +260,8 @@
               <b>Check the engine in Settings</b>
               Open <strong>Settings</strong> from the bottom of the sidebar.
               <em>AI engine and model</em> names the engine it reached, the
-              model in use and any others available. If it says the engine did
-              not answer, start the engine and press <em>Try again</em>.
+              model in use and any others available. If the engine is unavailable,
+              follow the setup actions shown there and press <em>Try again</em>.
             </li>
             <li>
               <b>Ask your first question</b>
@@ -368,8 +370,9 @@
                 <strong>Stop</strong> button appears next to Send. Pressing it
                 ends that reply and keeps everything already written.</li>
             <li><strong>The model button</strong> at the bottom-right of the box
-                names the model answering. Click it to switch to another
-                installed model; one not available for this workflow says so.</li>
+                shows the current model choice. Keep Auto to choose a suitable
+                installed model for each request, or pin a compatible model for
+                the workflow.</li>
             <li><strong>Scrolled up mid-answer?</strong> A small arrow appears
                 over the conversation; click it to jump back to the newest text.
                 Refinix will not yank the view down while you are reading.</li>
@@ -588,10 +591,11 @@
             <details>
               <summary>Which models can I use?</summary>
               <div>
-                <p>Models qualified for the workflow you are running. The model
-                   button lists what the engine has installed and marks any that
-                   is not available for that workflow. Automatic model choice is
-                   not enabled yet.</p>
+                <p>Auto chooses a suitable installed model for the workflow, taking
+                   account of capabilities and available resources. You can pin an
+                   eligible model instead. Settings shows compatibility, local checks
+                   and measured evidence separately; a compatible model may not
+                   yet have been measured on your device.</p>
               </div>
             </details>
             <details>

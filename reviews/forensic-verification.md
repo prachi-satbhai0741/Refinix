@@ -1,5 +1,9 @@
 # Offline verification ledger
 
+## Batch 4 · 19 December 2026
+
+[Clean LF verification](forensic-batch-4.md#clean-lf-verification) covered 2,438 Python and 265 Node outcomes. After reruns, 2,628 passed and 75 skipped with no remaining failures or errors. The report records the source digest, 112 excluded methods and native acceptance checks.
+
 ## Batch 3 · 18 December 2026
 
 [Clean LF verification](forensic-batch-3.md#clean-lf-verification) covers 2,404 Python and 261 Node outcomes on Windows. Reconciled totals were 2,590 passes, 75 skips and zero remaining failures or errors. The report includes patch identity, retries, 111 excluded methods and outstanding native evidence.

@@ -389,7 +389,9 @@ class EngineSupervisor:
             self.process = self._spawn(
                 [binary, "serve"],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                stdin=subprocess.DEVNULL, env=dict(os.environ), **_detached())
+                stdin=subprocess.DEVNULL,
+                env=dict(os.environ, OLLAMA_HOST=runtime.HOST.removeprefix("http://")),
+                **_detached())
         except OSError as exc:
             raise StartupError(
                 "The AI engine would not start.", f"{binary}: {exc}",

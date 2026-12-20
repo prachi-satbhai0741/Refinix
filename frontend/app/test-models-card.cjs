@@ -684,3 +684,19 @@ test('a formatting-only check failure is a note, not a problem', () => {
   const fault = wrong.rows()[0].children[0].children[0].children.find((n) => /model-alert/.test(n.className));
   assert.equal(fault.className, 'model-alert');
 });
+
+
+test('refresh preserves model details by origin and category expansion', () => {
+  const p = render({ models: [Object.assign({}, INSTALLED, {key: 'ollama|same'}),
+    Object.assign({}, INSTALLED, {key: 'llama.cpp|same'})] });
+  p.rows()[1].children[1].open = true;
+  p.run("renderModelsCard(" + JSON.stringify(status({models: [Object.assign({}, INSTALLED, {key: 'llama.cpp|same'}), Object.assign({}, INSTALLED, {key: 'ollama|same'})]})) + ")");
+  assert.equal(p.rows()[0].children[1].open, true);
+  assert.equal(!!p.rows()[1].children[1].open, false);
+  p.run("renderCategories({categories:[{id:'chat',label:'Chat',initial:[],more:[{id:'one'}]}]})");
+  let category = p.document.getElementById('o-categories').children[0];
+  category.children[3].onclick();
+  p.run("renderCategories({categories:[{id:'chat',label:'Chat',initial:[],more:[{id:'one'}]}]})");
+  category = p.document.getElementById('o-categories').children[0];
+  assert.equal(category.children[4].hidden, false);
+});

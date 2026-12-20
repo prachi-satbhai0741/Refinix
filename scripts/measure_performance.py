@@ -31,6 +31,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tracemalloc
 import urllib.request
@@ -72,7 +73,19 @@ def measure_server(work: Path, rounds: int, idle_seconds: int) -> dict:
     started = time.perf_counter()
     process = subprocess.Popen([sys.executable, "-m", "desktop", "--no-window", "--port",
                                 str(port), "--state", str(state)], cwd=str(ROOT),
-                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
+                               bufsize=0)
+    tail = bytearray()
+
+    def drain_stderr():
+        with process.stderr:
+            while chunk := process.stderr.read(4096):
+                tail.extend(chunk)
+                del tail[:-4096]
+
+    reader = threading.Thread(target=drain_stderr, daemon=True)
+    reader.start()
+    startup_failed = False
     result = {}
     try:
         deadline = time.perf_counter() + 120
@@ -82,8 +95,8 @@ def measure_server(work: Path, rounds: int, idle_seconds: int) -> dict:
                 break
             except OSError:
                 if time.perf_counter() > deadline or process.poll() is not None:
-                    raise SystemExit("the coordinator did not start: "
-                                     + process.stderr.read().decode()[-800:])
+                    startup_failed = True
+                    return result
                 time.sleep(0.05)
         result["startup_ms"] = round((time.perf_counter() - started) * 1000, 1)
         status = [_get(port, "/v1/status") for _ in range(rounds)]
@@ -105,11 +118,17 @@ def measure_server(work: Path, rounds: int, idle_seconds: int) -> dict:
                           "rss_mb": round(proc.memory_info().rss / 1024 ** 2, 1),
                           "threads": proc.num_threads()}
     finally:
-        process.terminate()
+        if process.poll() is None:
+            process.terminate()
         try:
             process.wait(20)
         except subprocess.TimeoutExpired:
             process.kill()
+            process.wait(20)
+        reader.join(2)
+        if startup_failed:
+            raise SystemExit("the coordinator did not start: "
+                             + bytes(tail).decode(errors="replace")[-800:])
     return result
 
 

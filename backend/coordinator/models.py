@@ -874,14 +874,14 @@ def lifecycle_state(model: str, *, installed_here: bool, installed_elsewhere: bo
     return ABSENT
 
 
-def setup_action(model: str) -> dict | None:
+def setup_action(model: str, *, entry: Entry | None = None) -> dict | None:
     """What a person can do themselves to install a supported model.
 
     A command to run, never a download Refinix starts. `docs/PROJECT.md` 21.1
     forbids a runtime model download, and this is the honest alternative: the
     exact step, in the open, performed by the person.
     """
-    entry = BY_ID.get(model)
+    entry = entry or BY_ID.get(model)
     if entry is not None and entry.files:
         # Refinix's own engine: downloaded by Refinix only when the person
         # confirms, after seeing what, from where and how much; or imported

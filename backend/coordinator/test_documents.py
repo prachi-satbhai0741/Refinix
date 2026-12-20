@@ -1316,6 +1316,19 @@ class TestChatBackedReading(Base):
     def job_state(self, job):
         return self.c.job_detail(job)["job"]["state"]
 
+    def test_pin_limited_documents_without_claiming_structured_support(self):
+        row = next(r for r in self.c.model_inventory() if r["id"] == runtime.MODEL)
+        self.assertNotIn("documents.generate", row["eligible_scopes"])
+        self.assertEqual(row["limited_scopes"], ["documents.generate"])
+        self.c.select_model("documents.generate", row["key"])
+        self.assertIsNone(self.c.local_profile(workflow=self.c.SCOPE_WORKFLOWS["documents.generate"],
+                                               model_id=row["key"], reasoning="disabled",
+                                               decoder="json_schema"))
+        job, stream, _ = self.read("report.docx", self.docx(["Hello"]), "Hello")
+        self.assertEqual(self.job_state(job), "completed")
+        self.assertEqual(stream.calls, 1)
+        self.assertIsNone(stream.response_format)
+
     def test_a_docx_is_answered_by_one_plain_chat_call(self):
         reply = "The pump ran at 7.9 mm/s [report.docx p.1]."
         job, stream, _record = self.read("report.docx",

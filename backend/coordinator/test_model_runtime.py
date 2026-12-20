@@ -196,6 +196,19 @@ def observation(**overrides):
 
 
 class TestLocalCandidates(unittest.TestCase):
+    def test_small_windows_leave_room_for_a_prompt(self):
+        from backend.coordinator import context
+        for declared in (1024, 2048, 3072, None):
+            for requested in (None, 16384):
+                with self.subTest(declared=declared, requested=requested):
+                    profile = admission.candidate(observation(context_length=declared),
+                                                  profiles.CHAT, window=requested)
+                    size = profile.qualified_context_tokens
+                    self.assertLessEqual(size, declared or admission.DEFAULT_WINDOW)
+                    self.assertGreater(context.input_budget(size, profile.default_output_tokens),
+                                       context.estimate_messages([{"content": "Hello"}]))
+                    self.assertLessEqual(profile.max_output_tokens, size // 2)
+
     def test_a_candidate_is_never_presented_as_measured_or_qualified(self):
         profile = admission.candidate(observation(), profiles.CHAT)
         self.assertEqual((profile.qualification_state, profile.eligible,
@@ -1027,6 +1040,19 @@ class TestCategoriesAndSetup(CoordinatorCase):
                       [o["key"] for o in cats["page_reading"]["initial"]
                        + cats["page_reading"]["more"]])
 
+    def test_category_disk_gate_samples_current_volume(self):
+        self.c.hardware_facts = {"disk_free_bytes": 0}
+        with patch.object(runtime, "managed_engine", return_value=object()):
+            with patch.object(self.c.provisioner, "free_bytes", return_value=0):
+                low = self.c.status()["categories"]
+            with patch.object(self.c.provisioner, "free_bytes", return_value=10**15):
+                high = self.c.status()["categories"]
+        options = lambda cats: {o["key"]: o for c in cats for o in c["initial"] + c["more"]
+                                if o["download"]}
+        self.assertTrue(options(low))
+        self.assertTrue(all(o["disk_short"] for o in options(low).values()))
+        self.assertTrue(all(not o["disk_short"] for o in options(high).values()))
+
     def test_one_model_serves_every_category_it_fits_without_a_second_download(self):
         ids = capacity.category_ids(("general", "vision"), accepts_images=True)
         self.assertEqual(ids, {"chat", "documents", "page_reading", "vision"})
@@ -1591,6 +1617,51 @@ class TestResolvedInstalls(unittest.TestCase):
         fresh = provisioning.Provisioner(self.c.conn, self.c.state_path)
         self.assertEqual(fresh.plan(entry.id)["manifest_sha256"], entry.manifest_sha256)
 
+    def test_damaged_staged_plans_do_not_block_valid_rows(self):
+        files, _ = self.parts(b"P" * 10)
+        entry = self.c.provisioner.add_plan(_pinned("hf-owner-good", files))
+        fresh = provisioning.Provisioner(self.c.conn, self.c.state_path)
+        for name, data in (("bad-text", b"\xff"), ("empty", b'{"kind":"resolved"}')):
+            folder = fresh.root / provisioning.STAGING / name
+            folder.mkdir()
+            (folder / "plan.json").write_bytes(data)
+        self.assertEqual([row.id for row in fresh.pending_entries()], [entry.id])
+
+    def test_resolved_plan_reuses_identity_after_restart(self):
+        files, _paths = self.parts(b"P" * 10)
+        entry = self.c.provisioner.add_plan(_pinned("hf-owner-repeat-1111111", files))
+        fresh = provisioning.Provisioner(self.c.conn, self.c.state_path)
+        again = fresh.add_plan(_pinned("hf-owner-repeat-1111111-2", files))
+        self.assertEqual(entry.id, again.id)
+        self.assertEqual(entry.manifest_sha256, again.manifest_sha256)
+        self.assertEqual([e.id for e in fresh.pending_entries()], [entry.id])
+
+    def test_pending_plan_survives_with_failure_and_requires_manual_resume(self):
+        files, _paths = self.parts(b"P" * 10)
+        entry = self.c.provisioner.add_plan(_pinned("hf-owner-state-1111111", files))
+        operation = provisioning.Operation(entry.id, "download", state="failed",
+                                           error="scripted failure", bytes_total=10)
+        self.c.provisioner._save_plan_operation(operation)
+        fresh = provisioning.Provisioner(self.c.conn, self.c.state_path)
+        self.assertEqual(fresh.active(), [])
+        self.assertEqual(fresh.state()[entry.id]["error"], "scripted failure")
+        self.assertEqual(fresh.pending_entries()[0].id, entry.id)
+        self.assertIsNone(db.get_model_install(self.c.conn, entry.id))
+        state = {"reachable": False, "models": []}
+        with patch.object(runtime, "probe", return_value=state):
+            row = next(r for r in self.c.model_inventory(state) if r["id"] == entry.id)
+        self.assertFalse(row["installed"])
+        self.assertEqual(row["setup"]["kind"], "download")
+
+    def test_resolved_plan_distinguishes_revision_and_projector(self):
+        files, _paths = self.parts(b"P" * 10)
+        first = self.c.provisioner.add_plan(_pinned("hf-owner-original", files))
+        changed = self.c.provisioner.add_plan(_pinned(first.id, files, revision="2" * 40))
+        projector = models.ModelFile("projector", "projector.gguf", 10, "a" * 64,
+                                     "https://huggingface.co/projector.gguf")
+        vision = self.c.provisioner.add_plan(_pinned(first.id, files + (projector,)))
+        self.assertEqual(len({first.id, changed.id, vision.id}), 3)
+
     def test_an_import_checks_space_and_refuses_strangers_before_copying(self):
         files, paths = self.parts(b"Q" * 50)
         entry = self.c.provisioner.add_plan(_pinned("hf-owner-space-1111111", files))
@@ -1763,6 +1834,9 @@ class _FakeResponse:
         return self._body
 
     def release_conn(self):
+        pass
+
+    def close(self):
         pass
 
 
