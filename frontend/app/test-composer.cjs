@@ -609,7 +609,32 @@ test('a long model menu keeps every choice and follows the pill on resize', () =
   assert.ok(focused);
   assert.equal(p.listeners.resize, undefined);
   const css = readFileSync(`${DIR}/refinix.css`, 'utf8');
+  assert.match(css, /\.model-popover:not\(\.context-popover\)\s*\{[^}]*max-width:\s*calc\(100vw - 16px\)/);
   assert.match(css, /\.model-popover[^{}]*\{[^}]*max-height:\s*calc\(100vh - 16px\)[^}]*overflow-y:\s*auto/);
+});
+
+test('the model menu respects both viewport margins when the window narrows', () => {
+  const p = page();
+  p.run(`
+    models = [{ id: 'model-0', installed: true, enabled: true, eligible_scopes: ['code'] }];
+    modelSelections = { code: 'model-0' };
+    window.innerWidth = 240;
+    openModelPopover();
+  `);
+  const pill = p.document.getElementById('model-pill');
+  const menu = p.document.body.children.at(-1);
+  pill.getBoundingClientRect = () => ({ top: 54, right: 200 });
+  menu.getBoundingClientRect = () => ({ height: 160, width: 140.4 });
+  p.listeners.resize();
+  assert.equal(menu.style.left, '59px');
+  p.run('window.innerWidth = 180');
+  p.listeners.resize();
+  assert.equal(menu.style.left, '31px');
+  assert.ok(parseFloat(menu.style.left) + 140.4 <= 180 - 8);
+  p.run('window.innerWidth = 150');
+  menu.getBoundingClientRect = () => ({ height: 160, width: 134 });
+  p.listeners.resize();
+  assert.equal(menu.style.left, '8px');
 });
 
 test('limited Documents pins are labelled and selectable without enabling OCR', () => {

@@ -76,6 +76,8 @@ def generates(observation: dict) -> bool:
 
 
 def _window(declared: int | None, requested: int | None) -> tuple[int, str]:
+    if not isinstance(declared, int) or isinstance(declared, bool) or declared <= 0:
+        declared = None
     if requested is not None:
         limit = declared if declared else DEFAULT_WINDOW
         return min(limit, max(MIN_WINDOW, requested)), (
@@ -108,6 +110,8 @@ def candidate(observation: dict, workflow: str, *,
     if workflow != inference_profiles.CHAT and size < DEFAULT_OUTPUT[workflow]:
         return None
     maximum = size // 2
+    if maximum < 1:
+        return None
     default = min(DEFAULT_OUTPUT[workflow], maximum)
     reasoning = (("disabled",) if workflow in REASONING_OFF_ONLY
                  or not offers_reasoning(observation)

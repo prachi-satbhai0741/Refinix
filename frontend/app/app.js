@@ -815,7 +815,12 @@ function positionModelPopover() {
   if (!pill || !modelPopover) return;
   const rect = pill.getBoundingClientRect();
   const { width, height } = modelPopover.getBoundingClientRect();
-  modelPopover.style.left = `${Math.round(Math.max(8, rect.right - width))}px`;
+  let left = Math.max(8, rect.right - width);
+  if (typeof window.innerWidth === 'number' && window.innerWidth > 0) {
+    const maxLeft = Math.max(8, (window.innerWidth || 0) - width - 8);
+    left = Math.min(left, maxLeft);
+  }
+  modelPopover.style.left = `${Math.floor(left)}px`;
   modelPopover.style.top = `${Math.round(Math.max(8, rect.top - height - 8))}px`;
 }
 
@@ -3640,7 +3645,8 @@ function renderModelsCard(s) {
 
   const focus = focusedRowAction(host);
   const expanded = new Set(Array.from(host.children)
-    .filter((row) => row.children[1]?.open).map((row) => row.dataset.refreshKey));
+    .filter((row) => (row.querySelector?.('.model-details') || row.children[1])?.open)
+    .map((row) => row.dataset.refreshKey));
   host.replaceChildren();
   for (const model of list) {
     const li = document.createElement('li');

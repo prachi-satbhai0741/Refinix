@@ -196,6 +196,20 @@ def observation(**overrides):
 
 
 class TestLocalCandidates(unittest.TestCase):
+    def test_invalid_and_one_token_context_declarations(self):
+        for workflow in (profiles.CHAT, profiles.CODE, profiles.DOCUMENTS, profiles.OCR):
+            for declared in (-1, 0, True, 8192.0, '8192', 1):
+                for requested in (None, 16384):
+                    with self.subTest(workflow=workflow, declared=declared, requested=requested):
+                        profile = admission.candidate(
+                            observation(context_length=declared, capabilities=['completion', 'vision']),
+                            workflow, window=requested)
+                        if type(declared) is int and declared == 1:
+                            self.assertIsNone(profile)
+                        else:
+                            self.assertEqual(profile.evidence_kind, 'estimated')
+                            self.assertEqual(profile.qualified_context_tokens, admission.DEFAULT_WINDOW)
+
     def test_small_windows_leave_room_for_a_prompt(self):
         from backend.coordinator import context
         for declared in (1024, 2048, 3072, None):

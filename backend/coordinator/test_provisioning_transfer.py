@@ -11,6 +11,23 @@ from backend.coordinator.test_provisioning import (
 
 
 class TransferRegression(Base):
+    def test_retryable_http_response_is_released_before_backoff(self):
+        for status in (502, 503, 504):
+            with self.subTest(status=status):
+                p = self.provisioner()
+                operation = provisioning.Operation(ENTRY.id, 'download')
+                staged = p._staged(ENTRY, FILES[0])
+                staged.parent.mkdir(parents=True, exist_ok=True)
+                staged.unlink(missing_ok=True)
+                events = []
+                response = Response(status)
+                with patch.object(response, 'close', side_effect=lambda: events.append('close')), \
+                        patch.object(response, 'release_conn', side_effect=lambda: events.append('release')), \
+                        patch.object(operation.cancel, 'wait', side_effect=lambda _: events.append('wait')), \
+                        patch.object(p._pool, 'request', side_effect=[response, Response(200, WEIGHTS)]):
+                    self.assertTrue(p._fetch(FILES[0], staged, operation, p._pool))
+                self.assertEqual(events, ['close', 'release', 'wait'])
+
     def test_retry_exhaustion_keeps_partial_bytes(self):
         pool = Pool()
         p = self.provisioner(pool)
@@ -157,6 +174,48 @@ class TransferRegression(Base):
 
 
 class QueueRegression(Base):
+    def test_thread_start_failure_allows_same_model_retry(self):
+        p = self.provisioner()
+        with patch.object(threading.Thread, 'start', side_effect=RuntimeError('no threads')):
+            result = self.finish(p, lambda: p.start_download(ENTRY.id))
+        self.assertEqual(result['state'], 'failed')
+        self.assertIsNotNone(result['finished_at'])
+        self.assertEqual(p.active(), [])
+        self.assertIsNone(p._thread)
+        self.assertEqual(self.finish(p, lambda: p.start_download(ENTRY.id))['state'], 'done')
+
+    def test_queued_thread_start_failure_does_not_strand_successor(self):
+        p = self.provisioner()
+        ready, release = threading.Event(), threading.Event()
+        first = provisioning.Operation(ENTRY.id, 'download')
+        second = provisioning.Operation(SECOND.id, 'download')
+        third = provisioning.Operation('third', 'download')
+        real_start = threading.Thread.start
+        starts = []
+
+        def start(thread):
+            starts.append(thread)
+            if len(starts) == 2:
+                raise OSError('no threads')
+            real_start(thread)
+
+        def first_work():
+            ready.set()
+            release.wait(5)
+
+        with patch.object(threading.Thread, 'start', autospec=True, side_effect=start):
+            p._begin(first, first_work)
+            try:
+                self.assertTrue(ready.wait(5))
+                p._begin(second, lambda: self.fail('failed launch must not run work'))
+                p._begin(third, lambda: None)
+            finally:
+                release.set()
+                p.wait(5)
+        self.assertEqual([first.state, second.state, third.state], ['done', 'failed', 'done'])
+        self.assertEqual(p.active(), [])
+        self.assertIsNone(p._thread)
+
     def test_failure_hands_off_to_queued_download_once(self):
         started, release = threading.Event(), threading.Event()
         p = self.provisioner()

@@ -381,8 +381,7 @@ class Provisioner:
         """Until every running and queued operation has finished."""
         deadline = None if timeout is None else time.monotonic() + timeout
         while True:
-            # _start publishes and starts its thread under this lock. Joining
-            # between those two steps raises "cannot join thread before it is started".
+            # _start publishes only a successfully started thread under this lock.
             with self._lock:
                 thread = self._thread
             if thread is None:
@@ -531,15 +530,22 @@ class Provisioner:
                 with self._lock:
                     operation.finished_at = time.time()
                     self._save_plan_operation(operation)
-                    if self._queue:
+                    self._thread = None
+                    while self._queue and self._thread is None:
                         following, following_work = self._queue.pop(0)
                         self._start(following, following_work)
-                    else:
-                        self._thread = None
 
-        self._thread = threading.Thread(target=run, name="refinix-provisioning",
-                                        daemon=True)
-        self._thread.start()
+        try:
+            thread = threading.Thread(target=run, name="refinix-provisioning", daemon=True)
+            thread.start()
+        except (RuntimeError, OSError) as exc:
+            operation.state = "failed"
+            operation.error = f"{type(exc).__name__}: {exc}"
+            operation.error_code = "failed"
+            operation.finished_at = time.time()
+            self._save_plan_operation(operation)
+            return
+        self._thread = thread
 
     def _final(self, entry: models.Entry, item: models.ModelFile) -> Path:
         return self.root / entry.id / item.name
@@ -648,6 +654,9 @@ class Provisioner:
                 if operation.cancel.is_set():
                     return False
                 if response.status in (502, 503, 504) and attempt < MAX_STREAM_RETRIES:
+                    response.close()
+                    response.release_conn()
+                    response = None
                     operation.cancel.wait(1 << attempt)
                     continue
                 if have and response.status == 200:
