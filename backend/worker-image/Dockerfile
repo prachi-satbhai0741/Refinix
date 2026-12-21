@@ -18,8 +18,36 @@ RUN python -m pip --isolated install --no-cache-dir --only-binary=:all: \
     -r /tmp/requirements.lock \
     && python -m pip check
 
-COPY backend/contracts/ /app/backend/contracts/
-COPY backend/worker/ /app/backend/worker/
+COPY \
+    backend/contracts/__init__.py \
+    backend/contracts/__main__.py \
+    backend/contracts/examples.json \
+    backend/contracts/profiles.py \
+    backend/contracts/qualification.py \
+    backend/contracts/test_contracts.py \
+    backend/contracts/test_qualification.py \
+    backend/contracts/v1.py \
+    /app/backend/contracts/
+COPY \
+    backend/worker/__init__.py \
+    backend/worker/app.py \
+    backend/worker/codegen.py \
+    backend/worker/dispatch.py \
+    backend/worker/executor.py \
+    backend/worker/jobspec.py \
+    backend/worker/kube.py \
+    backend/worker/packages.py \
+    backend/worker/pairing.py \
+    backend/worker/pairing_cli.py \
+    backend/worker/redis_client.py \
+    backend/worker/runtime.py \
+    backend/worker/test_executor.py \
+    backend/worker/test_packages.py \
+    backend/worker/test_validation.py \
+    backend/worker/test_worker_app.py \
+    backend/worker/test_worker_runtime.py \
+    backend/worker/validate.py \
+    /app/backend/worker/
 COPY backend/worker-image/provenance.json /app/provenance.json
 
 # Offline behavioural checks. --network=none proves they contact nothing.

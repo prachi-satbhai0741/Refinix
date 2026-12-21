@@ -241,7 +241,7 @@ def run_tests(workspace: str, environment: dict, seconds: int) -> dict:
                                env=environment, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                close_fds=True)
-    output, state = bytearray(), {"truncated": False, "tail": b""}
+    output, state = bytearray(), {"truncated": False}
 
     def read():
         try:
@@ -251,7 +251,6 @@ def run_tests(workspace: str, environment: dict, seconds: int) -> dict:
                     output.extend(block[:room])
                 if len(block) > room:
                     state["truncated"] = True
-                state["tail"] = (state["tail"] + block)[-16384:]
         except (OSError, ValueError):
             pass
     # A daemon thread: a descendant still holding the pipe at the time limit
@@ -268,14 +267,9 @@ def run_tests(workspace: str, environment: dict, seconds: int) -> dict:
     reader.join(2.0)
     truncated = state["truncated"]
     text = bytes(output).decode("utf-8", errors="replace")
-    tests_run = None
-    for line in state["tail"].decode("utf-8", errors="replace").splitlines():
-        if line.startswith("Ran ") and " test" in line:
-            try:
-                tests_run = int(line.split()[1])
-            except (IndexError, ValueError):
-                pass
-    return {"exit_status": status, "tests_run": tests_run, "output": text,
+    # All child output, including summaries, is repository-controlled.
+    return {"exit_status": status, "tests_run": None, "test_count_verified": False,
+            "output": text,
             "output_truncated": truncated, "timed_out": timed_out}
 
 

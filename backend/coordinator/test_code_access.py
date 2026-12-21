@@ -108,6 +108,9 @@ class RepoBase(unittest.TestCase):
             proposal_id=proposal["proposal_id"], job_id=proposal["job_id"],
             attempt_id=proposal["attempt_id"], node_id=self.c.node_id,
             patch_sha256=proposal["digest"], result={
+                # Simulate independent evidence to exercise write policy in isolation.
+                "pod": {"test_count_verified": True,
+                        "inputs_sha256": self.svc._local_binding(proposal)["inputs_sha256"]},
                 "observed": True, "job_state": "succeeded", "passed": True,
                 "result": {"command": list(code_service.VALIDATION_COMMAND),
                            "exit_status": 0, "stdout": "",
@@ -1073,9 +1076,14 @@ class TestAtomicWrites(RepoBase):
         with patch.object(runtime, "stream_chat", stub_stream(reply)):
             proposal = self.propose(repo_id, "two files",
                                         ["notes.md", "second.md"])
-        # One file changes underneath between the preview and the apply.
-        self.write("second.md", "changed elsewhere\n")
-        result = self.svc.apply(repo_id, proposal["proposal_id"])
+        # A late race after the whole-selection check still hits per-file containment.
+        original = repo.replace_text_file
+        def race(root, path, **kwargs):
+            if path == "notes.md":
+                self.write("second.md", "changed elsewhere\n")
+            return original(root, path, **kwargs)
+        with patch.object(repo, "replace_text_file", side_effect=race):
+            result = self.svc.apply(repo_id, proposal["proposal_id"])
         self.assertEqual(result["state"], "partially_applied")
         states = {r["path"]: r["state"] for r in result["results"]}
         self.assertEqual(states["notes.md"], "applied")
@@ -1095,9 +1103,14 @@ class TestAtomicWrites(RepoBase):
         with patch.object(runtime, "stream_chat", stub_stream(reply)):
             proposal = self.propose(repo_id, "two files",
                                         ["notes.md", "second.md"])
-        self.write("second.md", "changed elsewhere\n")
-        self.assertEqual(self.svc.apply(repo_id, proposal["proposal_id"])["state"],
-                         "partially_applied")
+        original = repo.replace_text_file
+        def race(root, path, **kwargs):
+            if path == "notes.md":
+                self.write("second.md", "changed elsewhere\n")
+            return original(root, path, **kwargs)
+        with patch.object(repo, "replace_text_file", side_effect=race):
+            self.assertEqual(self.svc.apply(repo_id, proposal["proposal_id"])["state"],
+                             "partially_applied")
         self.write("second.md", "b\n")
         retried = self.svc.apply(repo_id, proposal["proposal_id"])
         self.assertEqual(retried["state"], "applied")

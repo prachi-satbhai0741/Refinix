@@ -3229,6 +3229,20 @@ def set_attempt_relationship(conn, attempt_id: str, relationship_id: str) -> Non
 
 
 @serialized
+def remote_attempt_open(conn, job_id: str, attempt_id: str) -> bool:
+    """Check under LOCK, held by the caller through the associated writes."""
+    return conn.execute(
+        "SELECT 1 FROM attempts a JOIN jobs j ON j.job_id=a.job_id "
+        "JOIN relationships r ON a.relationship_id=r.relationship_id "
+        "AND r.workspace_id=j.workspace_id AND r.node_id=a.node_id "
+        "WHERE a.attempt_id=? AND j.job_id=? AND r.state='paired' "
+        "AND a.state IN ('queued','running','validating') "
+        "AND j.state NOT IN ('completed','failed','cancelled','interrupted') "
+        "AND j.active_attempt_id=a.attempt_id",
+        (attempt_id, job_id)).fetchone() is not None
+
+
+@serialized
 def fence_relationship_attempts(conn, relationship_id: str, node_id: str) -> list[str]:
     """Stop work in flight for a revoked relationship.
 

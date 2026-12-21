@@ -1,6 +1,8 @@
 # Refinix forensic audit and continuation
 
-**[Batch 4](forensic-batch-4.md) · 19 December 2026.** Local model lifecycle fixes cover 18 findings. The LF run recorded 2,628 passes, 75 skips and 112 additional exclusions. Native runtime, transfer and WebView qualification remains open.
+**[Batch 5](forensic-batch-5.md) · local changes over PR #103.** Sandbox and optional worker changes cover 25 findings. After one isolated guard retry, 2,673 of 2,748 offline tests passed and 75 skipped. Another 112 methods remain excluded. Verified test counts are unavailable, so qualification remains withheld. R36 needs real cluster evidence.
+
+**[Batch 4 and PR #103](forensic-batch-4.md#pr-103-defensive-fixes) · merged 20 December 2026.** The 18 model lifecycle findings include follow-up fixes for thread startup, response cleanup, admission bounds and menu behavior. After one isolated guard retry, 2,633 of 2,708 tests passed and 75 skipped. Another 112 methods were excluded. Native runtime, transfer and WebView qualification remains open.
 
 **[Batch 3](forensic-batch-3.md) · 18 December 2026.** Package verification, build identity and recovery changes passed local LF verification after retries. Of 2,665 outcomes, 2,590 passed and 75 skipped. Another 111 methods remain excluded. R14 and R75 are deferred until pairing work resumes. Signed-feed and native release gates remain open.
 

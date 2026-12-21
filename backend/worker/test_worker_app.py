@@ -290,6 +290,21 @@ class TestIdentityAndGuards(Base):
         self.assertNotIn("inference_profiles", node)
         self.assertIn(v1.CONTRACT_VERSION, node["supported_contract_versions"])
 
+    def test_validator_and_inference_readiness_are_independent(self):
+        for generation in (False, True):
+            for validation in (False, True):
+                with self.subTest(generation=generation, validation=validation):
+                    observation = runtime.probe() if generation else {"reachable": False}
+                    with patch.object(runtime, "probe", return_value=observation), \
+                         patch.object(W, "_validation_qualified", return_value=validation):
+                        node = W._node(observed=True)
+                        self.assertEqual("text.generate" in node["capabilities"], generation)
+                        self.assertEqual("code.validate" in node["capabilities"], validation)
+                        if validation:
+                            self.assertEqual(node["health"], "healthy")
+                        legacy = W._node(observed=True, contract_version="1.0")
+                        self.assertNotIn("code.validate", legacy["capabilities"])
+
     def test_current_advertisement_contains_only_the_measured_worker_chat_profile(self):
         node = W._node(observed=True)
         advertised = node["inference_profiles"]
@@ -380,12 +395,52 @@ class TestPairingRoutes(Base):
         self.assertIsNotNone(W._job_guard(
             "Bearer nope", v1.CONTRACT_VERSION)[1])
 
+    def test_failed_fence_is_pending_and_reconciles_after_reopen(self):
+        error = W.dispatch_module.DispatchError("redis_lost", "unknown", True, 503)
+        with patch.object(W._receipt_backend, "revoke_relationship", side_effect=error):
+            response = asyncio.run(W.pairing_revoke(
+                CONFIRMED, authorization=f"Bearer {self.credential}",
+                x_aegisforge_contract=v1.CONTRACT_VERSION))
+        self.assertEqual(response.status_code, 503)
+        W._pairing = pairing_module.PairingStore(self.store.path)
+        self.assertFalse(W._pairing.is_active(CONFIRMED))
+        self.assertEqual(W._pairing.pending_revocations(), [CONFIRMED])
+        self.assertTrue(W._reconcile_revocations())
+        self.assertEqual(W._pairing.pending_revocations(), [])
+
     def test_a_revoked_credential_stops_working_immediately(self):
         self.store.revoke(CONFIRMED)
         self.assertIsNone(W._identify(self.credential))
         self.assertIsNotNone(W._job_guard(
             f"Bearer {self.credential}", v1.CONTRACT_VERSION)[1])
 
+
+
+class TestConcurrentPairing(Base):
+    def test_distinct_stores_preserve_updates_and_consume_once(self):
+        from concurrent.futures import ThreadPoolExecutor
+        second = pairing_module.PairingStore(self.store.path)
+        initial = self.store.issue_code()
+        other = "88888888-8888-4888-8888-888888888888"
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            future = pool.submit(second.issue_code)
+            credential = self.store.redeem(initial, relationship_id=other,
+                                           workspace_id=WORKSPACE)
+            new_code = future.result()
+        self.assertEqual(second.authorise(other, credential)["workspace_id"], WORKSPACE)
+        self.assertEqual(self.store.open_code_count(), 1)
+        relationship = "99999999-9999-4999-8999-999999999999"
+
+        def redeem(store):
+            try:
+                store.redeem(new_code, relationship_id=relationship, workspace_id=WORKSPACE)
+                return True
+            except pairing_module.PairingError:
+                return False
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sum(pool.map(redeem, (self.store, second))), 1)
+        self.assertEqual(second.open_code_count(), 0)
 
 
 class TestDurableReceipt(Base):
@@ -431,6 +486,33 @@ class TestDurableReceipt(Base):
         self.assertEqual(second.status_code, 202)
         self.assertEqual(first.body, second.body)
         self.assertEqual(len(self.redis.streams[v1.redis_key("dispatch", CONFIRMED)]), 1)
+
+    def test_replay_when_full_and_model_unavailable(self):
+        env = envelope(relationship_id=CONFIRMED, workspace_id=WORKSPACE)
+        with patch.object(W, "MAX_ACTIVE", 1):
+            first = self.submit(env)
+            self.assertEqual(first.status_code, 202)
+            refused = self.submit(
+                envelope(relationship_id=CONFIRMED, workspace_id=WORKSPACE),
+                key="33333333-3333-4333-8333-333333333333")
+            self.assertEqual(refused.status_code, 429)
+            with patch.object(runtime, "probe", return_value={"reachable": False}):
+                second = self.submit(env)
+                self.assertEqual(second.status_code, 202)
+                self.assertEqual(first.body, second.body)
+                conflict = self.submit(env.model_copy(update={"cancel_requested": True}))
+                self.assertEqual(conflict.status_code, 409)
+            self.assertEqual(len(self.redis.streams[v1.redis_key("dispatch", CONFIRMED)]), 1)
+
+    def test_depth_failure_is_unknown_and_closes_admission(self):
+        env = envelope(relationship_id=CONFIRMED, workspace_id=WORKSPACE)
+        error = W.dispatch_module.DispatchError("redis_lost", "unknown", True, 503)
+        with patch.object(W._receipt_backend, "active_attempts", side_effect=error):
+            node = W._node(observed=True)
+            self.assertIsNone(node["queue_depth"])
+            self.assertEqual(node["health"], "degraded")
+            self.assertEqual(node["capabilities"], [])
+            self.assertEqual(self.submit(env).status_code, 503)
 
     def test_a_reused_key_with_a_different_body_conflicts(self):
         key = "22222222-2222-4222-8222-222222222222"

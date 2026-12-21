@@ -43,6 +43,7 @@ import time
 from pathlib import Path
 
 from backend.contracts import v1
+from backend.worker.pairing import process_lock
 
 # The prototype ceiling. Small on purpose: C09 sends the handful of files a
 # person selected, not a repository.
@@ -52,6 +53,8 @@ MAX_FILE_BYTES = 256 * 1024
 MAX_PATH_LENGTH = 200
 MAX_COMPONENT_LENGTH = 100
 MAX_DEPTH = 12
+MAX_STAGED_PACKAGES = 128
+MAX_STAGED_BYTES = 128 * MAX_TOTAL_BYTES
 MAX_BODY_BYTES = 4 * 1024 * 1024        # base64 inflates by ~4/3
 
 # How long an unused package may sit before cleanup reclaims it.
@@ -252,6 +255,9 @@ class PackageStore:
     def __init__(self, root: str | os.PathLike | None = None):
         self.root = Path(root or os.environ.get("AEGIS_PACKAGE_ROOT", DEFAULT_ROOT))
 
+    def locked(self):
+        return process_lock(self.root / ".store.lock")
+
     # -- layout ----------------------------------------------------------
     def _attempt_dir(self, relationship_id: str, workspace_id: str,
                      attempt_id: str) -> Path:
@@ -272,6 +278,15 @@ class PackageStore:
         a different package for the same attempt is a conflict, because the
         attempt has already been told what it is running against.
         """
+        try:
+            with self.locked():
+                return self._store_locked(relationship_id=relationship_id,
+                                          workspace_id=workspace_id,
+                                          attempt_id=attempt_id, validated=validated)
+        except OSError as exc:
+            raise PackageError("internal_error", "the package store is unavailable", 503) from exc
+
+    def _store_locked(self, *, relationship_id, workspace_id, attempt_id, validated):
         target = self._attempt_dir(relationship_id, workspace_id, attempt_id)
         manifest_path = target / "manifest.json"
         existing = self._read_manifest(manifest_path)
@@ -282,6 +297,24 @@ class PackageStore:
                 "idempotency_conflict",
                 "a different package is already stored for this attempt",
                 409)
+
+        # Enumerate under the same cross-process lock as publication. An
+        # interrupted staging tree never owns a receipt and can be reclaimed.
+        count, size = 0, 0
+        for relationship in _safe_listdir(self.root):
+            for workspace in _safe_listdir(relationship):
+                for attempt in _safe_listdir(workspace):
+                    if attempt.name.startswith(".") and ".staging-" in attempt.name:
+                        shutil.rmtree(attempt)
+                        continue
+                    manifest = self._read_manifest(attempt / "manifest.json")
+                    if manifest is None:
+                        raise PackageError("internal_error", "package accounting is unavailable", 503)
+                    count += 1
+                    size += manifest["total_bytes"]
+        if (count >= MAX_STAGED_PACKAGES
+                or size + validated["total_bytes"] > MAX_STAGED_BYTES):
+            raise PackageError("unavailable", "the package store is at capacity", 429)
 
         staging = target.parent / f".{attempt_id}.staging-{os.getpid()}-{time.time_ns()}"
         try:
@@ -407,32 +440,40 @@ class PackageStore:
     def purge(self, *, relationship_id: str, workspace_id: str,
               attempt_id: str) -> bool:
         """Remove exactly one attempt's package. Never a wider tree."""
-        target = self._attempt_dir(relationship_id, workspace_id, attempt_id)
-        if not target.is_dir():
-            return False
-        shutil.rmtree(target, ignore_errors=True)
-        return not target.exists()
+        with self.locked():
+            target = self._attempt_dir(relationship_id, workspace_id, attempt_id)
+            if not target.is_dir():
+                return False
+            shutil.rmtree(target, ignore_errors=True)
+            return not target.exists()
 
-    def purge_expired(self, *, older_than: int = RETENTION_SECONDS) -> list[str]:
+    def purge_expired(self, *, older_than: int = RETENTION_SECONDS,
+                      is_active=None) -> list[str]:
         """Reclaim packages nothing came back for. Bounded, and never canonical.
 
         A package is coordination state: the coordinator holds the canonical
         proposal. Deleting an abandoned one loses nothing that matters and is
         what keeps unused repository text from accumulating on the worker.
         """
+        if is_active is None:
+            # Never delete inputs when admission ownership is unobservable.
+            return []
         removed, cutoff = [], time.time() - max(0, older_than)
-        if not self.root.is_dir():
-            return removed
-        for relationship in _safe_listdir(self.root):
-            for workspace in _safe_listdir(relationship):
-                for attempt in _safe_listdir(workspace):
-                    try:
-                        if attempt.stat().st_mtime > cutoff:
+        with self.locked():
+            for relationship in _safe_listdir(self.root):
+                for workspace in _safe_listdir(relationship):
+                    for attempt in _safe_listdir(workspace):
+                        if not _is_uuid4(attempt.name):
                             continue
-                    except OSError:
-                        continue
-                    shutil.rmtree(attempt, ignore_errors=True)
-                    removed.append(attempt.name)
+                        try:
+                            if attempt.stat().st_mtime > cutoff:
+                                continue
+                        except OSError:
+                            continue
+                        if is_active(relationship.name, attempt.name):
+                            continue
+                        shutil.rmtree(attempt)
+                        removed.append(attempt.name)
         return removed
 
 
@@ -440,5 +481,5 @@ def _safe_listdir(path: Path) -> list[Path]:
     try:
         return [child for child in path.iterdir() if child.is_dir()
                 and not child.is_symlink()]
-    except OSError:
+    except FileNotFoundError:
         return []

@@ -35,12 +35,13 @@ import os
 import signal
 import sys
 import time
+import threading
 import uuid
 
 from backend.contracts import profiles as inference_profiles
 from backend.contracts import v1
 from backend.worker import codegen, jobspec, packages as packages_module, runtime
-from backend.worker.dispatch import ExecutorSession
+from backend.worker.dispatch import DispatchError, DispatchQueue, ExecutorSession
 from backend.worker.redis_client import Redis, RedisError, RedisUnavailable
 
 BLOCK_MS = 5_000
@@ -69,11 +70,11 @@ class Executor:
         # AF-010: the job package volume. Separate from pairing state, which
         # this process is never given.
         self.packages = packages if packages is not None else packages_module.PackageStore()
-        self._next_package_purge = 0.0
-        self._purge_expired_packages()
         # AF-011: the Kubernetes validation runner. Injected so the offline
         # checks drive every failure path without a cluster.
         self.validator = validator if validator is not None else jobspec.JobValidator()
+        self._next_package_purge = 0.0
+        self._purge_expired_packages()
 
     # ---------------------------------------------------------------- loop ---
 
@@ -90,14 +91,14 @@ class Executor:
             handled += self._handle(entry_id, fields, recovered=False)
         return handled
 
-    def _purge_expired_packages(self) -> None:
+    def _purge_expired_packages(self):
         now = time.monotonic()
         if now < self._next_package_purge:
             return
         self._next_package_purge = now + PACKAGE_PURGE_INTERVAL_SECONDS
         try:
-            self.packages.purge_expired()
-        except OSError:
+            self.packages.purge_expired(is_active=DispatchQueue(self.session.redis).is_active)
+        except (OSError, DispatchError):
             pass
 
     def _handle(self, entry_id: str, fields: dict, *, recovered: bool) -> int:
@@ -128,11 +129,6 @@ class Executor:
         # A duplicate delivered after the first run finished must not run again.
         # The terminal event in the log is the record that it did; without this
         # check, at-least-once delivery produces a second answer to one request.
-        if self.session.terminal_state(envelope.attempt_id) is not None:
-            self.session.acknowledge(entry_id)
-            self._purge_package(envelope)
-            return 1
-
         if not self.session.claim(envelope.attempt_id, epoch):
             # Someone else holds the lease and is running this attempt.
             #
@@ -152,21 +148,19 @@ class Executor:
 
         outcome = "interrupted"
         try:
-            outcome = self.execute(envelope, epoch, recovered=recovered)
+            outcome = self.session.terminal_state(envelope.attempt_id)
+            if outcome is None:
+                outcome = self.execute(envelope, epoch, recovered=recovered)
+            if outcome in v1.TERMINAL_ATTEMPT_STATES and \
+                    self.session.terminal_state(envelope.attempt_id) is not None:
+                if self.session.acknowledge_owned(envelope.attempt_id, entry_id):
+                    self._purge_package(envelope)
+        except (RedisUnavailable, RedisError):
+            pass
         finally:
             try:
                 self.session.release(envelope.attempt_id, epoch)
-                # Acknowledge ONLY against a durably stored terminal event. An
-                # interrupted attempt, or one whose Redis vanished mid-run, has
-                # no record of its outcome; leaving the entry pending is what
-                # makes it recoverable rather than silently lost.
-                if outcome != "interrupted" and \
-                        self.session.terminal_state(envelope.attempt_id) is not None:
-                    self.session.acknowledge(entry_id)
-                    self._purge_package(envelope)
             except (RedisUnavailable, RedisError):
-                # Nothing to release or acknowledge against. The entry stays
-                # pending, which is the correct recoverable state.
                 pass
         return 1
 
@@ -201,6 +195,32 @@ class Executor:
     def execute(self, envelope: v1.JobEnvelope, epoch: int, *,
                 recovered: bool = False) -> str:
         """Run one attempt to a terminal state and return that state."""
+        deadline = time.monotonic() + max(0, min(
+            _seconds_until(envelope.deadline_at), float(envelope.limits.runtime_seconds)))
+        finished = threading.Event()
+        lost = threading.Event()
+
+        def renew():
+            while not finished.wait(min(v1.LEASE_SECONDS / 3, 1.0)):
+                if time.monotonic() >= deadline:
+                    return
+                try:
+                    if not self.session.heartbeat(envelope.attempt_id, epoch):
+                        lost.set()
+                        return
+                except (RedisUnavailable, RedisError):
+                    lost.set()
+                    return
+
+        heartbeat = threading.Thread(target=renew, daemon=True)
+        heartbeat.start()
+        try:
+            return self._execute_owned(envelope, epoch, deadline, lost)
+        finally:
+            finished.set()
+            heartbeat.join()
+
+    def _execute_owned(self, envelope, epoch, deadline, lost):
         state = {"sequence": 0, "lost": False}
 
         def emit(data: dict) -> None:
@@ -211,7 +231,8 @@ class Executor:
             `interrupted` and the coordinator sees `worker_lost`, which is the
             truth. Raising here would abandon the lease release below.
             """
-            if state["lost"]:
+            if state["lost"] or lost.is_set():
+                state["lost"] = True
                 return
             state["sequence"] += 1
             try:
@@ -224,26 +245,38 @@ class Executor:
             except (RedisUnavailable, RedisError):
                 state["lost"] = True
 
+        if not self.session.still_owned(envelope.attempt_id, epoch):
+            return "interrupted"
+        progress = self.session.progress(envelope.attempt_id)
+        if progress:
+            if progress["state"] in v1.TERMINAL_ATTEMPT_STATES:
+                return progress["state"]
+            # An interrupted run has visible history; another generation must
+            # use a fresh coordinator attempt. Preserve the partial evidence.
+            state["sequence"] = progress["sequence"]
+            emit({"kind": "attempt.state", "previous": progress["state"],
+                  "current": "interrupted"})
+            return "interrupted"
         emit({"kind": "attempt.state", "previous": None, "current": "queued"})
 
         if self.session.revoked():
             # Fenced before a single token is produced.
             emit({"kind": "attempt.state", "previous": "queued",
                   "current": "cancelled"})
-            return "cancelled"
+            return "interrupted" if state["lost"] else "cancelled"
         if self.session.cancelled(envelope.attempt_id):
             emit({"kind": "attempt.state", "previous": "queued",
                   "current": "cancelled"})
-            return "cancelled"
+            return "interrupted" if state["lost"] else "cancelled"
 
         budget = _seconds_until(envelope.deadline_at)
         if budget <= 0:
             emit({"kind": "attempt.state", "previous": "queued",
                   "current": "failed"})
-            return "failed"
+            return "interrupted" if state["lost"] else "failed"
 
         emit({"kind": "attempt.state", "previous": "queued", "current": "running"})
-        deadline = time.monotonic() + min(budget, float(envelope.limits.runtime_seconds))
+        # The deadline was established before initial Redis operations.
         checked = {"at": 0.0}
 
         def should_cancel() -> bool:
@@ -251,6 +284,9 @@ class Executor:
             but a per-token round trip would dominate generation time."""
             if self._stop_check():
                 raise Stopped()
+            if lost.is_set() or state["lost"]:
+                state["lost"] = True
+                return True
             if time.monotonic() >= deadline:
                 return True
             now = time.monotonic()
@@ -265,10 +301,14 @@ class Executor:
                 # An atomic owner-checked heartbeat: False means the lease is
                 # no longer ours, so another executor took over and a second
                 # copy of this answer must not be produced.
-                return not self.session.heartbeat(envelope.attempt_id, epoch)
+                if not self.session.heartbeat(envelope.attempt_id, epoch):
+                    state["lost"] = True
+                    return True
+                return False
             except (RedisUnavailable, RedisError):
                 # Redis is gone. Stop: continuing would produce output no one
                 # can read and no lease protects.
+                state["lost"] = True
                 return True
 
         if envelope.task_type == "code" and \
@@ -278,16 +318,18 @@ class Executor:
             produced, failed = self._validate(envelope, emit, should_cancel,
                                               deadline)
             if failed == "cancelled":
-                emit({"kind": "attempt.state", "previous": "running",
-                      "current": "cancelled"})
-                return "interrupted" if state["lost"] else "cancelled"
+                current = "failed" if time.monotonic() >= deadline else "cancelled"
+                emit({"kind": "attempt.state", "previous": "running", "current": current})
+                return "interrupted" if state["lost"] else current
         else:
             produced, failed = self._generate(envelope, emit, should_cancel,
                                               deadline, state)
             if failed == "cancelled":
-                emit({"kind": "attempt.state", "previous": "running",
-                      "current": "cancelled"})
-                return "interrupted" if state["lost"] else "cancelled"
+                current = "failed" if time.monotonic() >= deadline else "cancelled"
+                emit({"kind": "attempt.state", "previous": "running", "current": current})
+                return "interrupted" if state["lost"] else current
+        if time.monotonic() >= deadline:
+            failed = "deadline exceeded"
         if failed is not None:
             emit({"kind": "attempt.state", "previous": "running", "current": "failed"})
             return "interrupted" if state["lost"] else "failed"

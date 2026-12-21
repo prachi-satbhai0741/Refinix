@@ -25,7 +25,7 @@ class TestSandboxQualification(unittest.TestCase):
     def test_launcher_failure_never_counts_as_cancel_deadline_or_output_success(self):
         checks = self.qualify([{"ran": False, "refused": "launcher"}] * 5)
         self.assertEqual([c["passed"] for c in checks],
-                         [True, False, False, False, False, False, True])
+                         [True, False, False, False, False, False, False, True])
 
     def test_each_check_requires_its_observed_outcome(self):
         passed = {"ran": True, "service_exit": 0, "exit_status": 0, "tests_run": 1,
@@ -35,7 +35,8 @@ class TestSandboxQualification(unittest.TestCase):
                    {"ran": False, "refused": "cancelled"},
                    {"ran": False, "refused": "deadline"},
                    {**passed, "output_truncated": True, "output": "bounded"}]
-        self.assertTrue(all(c["passed"] for c in self.qualify(results)))
+        self.assertEqual([c["passed"] for c in self.qualify(results)],
+                         [True, True, True, True, True, True, False, True])
         for bad in ({**passed, "output_truncated": False},
                     {**passed, "output_truncated": True,
                      "output": "x" * (q.sandbox_local.OUTPUT_LIMIT + 1)}):

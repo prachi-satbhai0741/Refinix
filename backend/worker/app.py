@@ -40,6 +40,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timezone
+from contextlib import nullcontext
 from pathlib import Path
 
 from fastapi import FastAPI, Header, Query, Request, Response
@@ -141,6 +142,49 @@ if os.environ.get("AEGIS_REDIS_HOST"):
 # which is what lets a restarted API Pod answer for work it never admitted.
 
 
+def _reconcile_revocations() -> bool:
+    for relationship_id in _pairing.pending_revocations():
+        if _receipt_backend is None:
+            return False
+        try:
+            _receipt_backend.revoke_relationship(relationship_id)
+        except dispatch_module.DispatchError:
+            return False
+        _pairing.acknowledge_revocation(relationship_id)
+    return True
+
+
+async def _revocation_loop():
+    while True:
+        try:
+            await asyncio.to_thread(_reconcile_revocations)
+        except OSError:
+            # Persistent pending state survives transient file/lock failures.
+            pass
+        await asyncio.sleep(5)
+
+
+@app.on_event("startup")
+async def _start_revocation_loop():
+    app.state.revocation_task = asyncio.create_task(_revocation_loop())
+
+
+@app.on_event("shutdown")
+async def _stop_revocation_loop():
+    task = app.state.revocation_task
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+
+
+def _validation_qualified() -> bool:
+    # Explicit operator qualification of the deployed sandbox. Redis and
+    # inference health cannot establish its isolation or admission behavior.
+    return os.environ.get("AEGIS_VALIDATION_QUALIFIED") == "1"
+
+
 def missing_prerequisites() -> list[str]:
     """What must exist before this worker may accept dispatched work.
 
@@ -149,6 +193,8 @@ def missing_prerequisites() -> list[str]:
     the routes again without a restart.
     """
     missing = []
+    if _pairing.pending_revocations():
+        missing.append("reconciled relationship revocation fences")
     if not _pairing.relationships():
         missing.append("a confirmed pairing relationship (OD-06)")
     if _receipt_backend is None:
@@ -291,8 +337,10 @@ def _node(observed: bool, *, contract_version: str = v1.CONTRACT_VERSION) -> dic
     qualified = inference_profiles.for_observation(
         target_profile_id=runtime.TARGET_PROFILE_ID, models=models)
     # Capability is advertised only when this worker could actually accept work.
-    eligible = bool(qualified) and not missing_prerequisites()
-    capabilities = {"code.validate"}
+    eligible = not missing_prerequisites()
+    capabilities = set()
+    if _validation_qualified() and contract_version == v1.CONTRACT_VERSION:
+        capabilities.add("code.validate")
     if any(item.workflow_mode == inference_profiles.CHAT for item in qualified):
         capabilities.add("text.generate")
     if any(item.workflow_mode == inference_profiles.CODE for item in qualified):
@@ -301,10 +349,14 @@ def _node(observed: bool, *, contract_version: str = v1.CONTRACT_VERSION) -> dic
     # observed. A restarted API reporting 0 while work runs would be a
     # measurement the coordinator routes on and that was never true.
     active = None
-    if _receipt_backend is not None:
-        depths = [_receipt_backend.active_attempts(relationship_id)
-                  for relationship_id in _pairing.relationships()]
-        active = sum(depths) if depths else 0
+    if _receipt_backend is not None and _receipt_backend.is_live():
+        try:
+            depths = [_receipt_backend.active_attempts(relationship_id)
+                      for relationship_id in _pairing.relationships()]
+            active = sum(depths) if depths else 0
+        except dispatch_module.DispatchError:
+            pass
+    eligible = eligible and active is not None
     node = v1.Node(
         contract_version=contract_version, node_id=NODE_ID,
         display_name=DISPLAY_NAME, app_version=APP_VERSION,
@@ -313,8 +365,9 @@ def _node(observed: bool, *, contract_version: str = v1.CONTRACT_VERSION) -> dic
         capabilities=sorted(capabilities) if eligible else [],
         models=models,
         inference_profiles=(qualified if contract_version == v1.CONTRACT_VERSION else []),
-        health=("healthy" if probe["reachable"] and eligible
-                else "degraded" if probe["reachable"] else "unavailable"),
+        health=("healthy" if capabilities and eligible
+                else "degraded" if probe["reachable"] or active is not None
+                else "unavailable"),
         observed_at=_now(), queue_depth=active,
         available_memory_bytes=None, loaded_model_id=loaded)
     return node.model_dump(exclude={"inference_profiles"}
@@ -407,8 +460,9 @@ async def pairing_revoke(relationship_id: str,
     # Fence first-class: the relationship-scoped cancel key stops attempts
     # already running in the executor Pod. A loop over process memory would
     # have fenced nothing — the work is not in this process.
-    if _receipt_backend is not None:
-        _receipt_backend.revoke_relationship(relationship_id)
+    if not _reconcile_revocations():
+        return _failure("redis_lost", "credential revoked; execution fence pending",
+                        True, 503)
     return Response(status_code=204, headers={VERSION_HEADER: v1.CONTRACT_VERSION})
 
 
@@ -454,6 +508,8 @@ def _unsupported(envelope: v1.JobEnvelope) -> str | None:
     if not _pairing.is_active(envelope.relationship_id):
         # Verification, not merely presence. An empty or revoked store closes.
         return "this relationship has not been confirmed by pairing"
+    if validation and not _validation_qualified():
+        return "sandbox validation is not qualified on this worker"
     if validation and envelope.model is not None:
         return "sandbox validation does not run a model"
     if not validation:
@@ -599,20 +655,19 @@ async def upload_package(request: Request,
 
     try:
         validated = packages_module.validate(payload)
+        _packages.purge_expired(is_active=_receipt_backend.is_active)
         stored = _packages.store(
             relationship_id=relationship["relationship_id"],
             workspace_id=relationship["workspace_id"],
             attempt_id=attempt_id, validated=validated)
     except packages_module.PackageError as exc:
-        return _failure(exc.code, exc.message, exc.code == "internal_error",
+        return _failure(exc.code, exc.message, exc.code in ("internal_error", "unavailable"),
                         exc.status)
-
-    # Opportunistic, bounded reclamation of packages nothing came back for.
-    # Coordination state only: the coordinator holds the canonical proposal.
-    try:
-        _packages.purge_expired()
+    except dispatch_module.DispatchError as exc:
+        return _failure(exc.code, exc.message, exc.retryable, exc.status)
     except OSError:
-        pass
+        return _failure("internal_error", "package storage is unavailable", True, 503)
+
     receipt = {"attempt_id": attempt_id,
                "package_sha256": stored["package_sha256"],
                "file_count": stored["file_count"],
@@ -634,11 +689,6 @@ async def submit(request: Request,
     relationship, denied = _job_guard(authorization, x_aegisforge_contract)
     if denied:
         return denied
-    # Fail closed before anything else. No 202 without a durable receipt and a
-    # confirmed relationship; the body is not even read.
-    if (shut := _closed()) is not None:
-        return shut
-
     if content_encoding:
         return _failure("invalid_request", "compressed request bodies are not accepted",
                         False, 415)
@@ -660,12 +710,6 @@ async def submit(request: Request,
         return _failure("invalid_request",
                         "Idempotency-Key must be a UUIDv4", False, 400)
 
-    if (reason := _unsupported(envelope)) is not None:
-        semantic_terms = ("profile", "inference", "reasoning", "decoder",
-                          "context", "workflow mode")
-        code = ("incompatible_profile" if any(term in reason for term in semantic_terms)
-                else "invalid_request")
-        return _failure(code, reason, False, 422)
     if envelope.relationship_id != relationship["relationship_id"]:
         # The credential that authenticated is the one whose work this must be.
         # Without this, any paired coordinator could dispatch into another
@@ -676,6 +720,21 @@ async def submit(request: Request,
     if envelope.workspace_id != relationship["workspace_id"]:
         return _failure("permission_denied",
                         "this envelope belongs to a different workspace", False, 403)
+    body_digest = hashlib.sha256(raw).hexdigest()
+    relationship_id = relationship["relationship_id"]
+    if _receipt_backend is None:
+        return _closed()
+    try:
+        replay = _receipt_backend.replay_receipt(
+            relationship_id, idempotency_key=idempotency_key,
+            scope=scope, body_digest=body_digest)
+    except dispatch_module.DispatchError as exc:
+        return _failure(exc.code, exc.message, exc.retryable, exc.status)
+    if replay is not None:
+        return JSONResponse(status_code=202, content=replay,
+                            headers={VERSION_HEADER: v1.CONTRACT_VERSION})
+    if (shut := _closed()) is not None:
+        return shut
     if envelope.cancel_requested:
         return _failure("cancelled_by_user",
                         "this envelope was already cancelled before dispatch", False, 409)
@@ -684,36 +743,30 @@ async def submit(request: Request,
         return _failure("deadline_exceeded", "this envelope expired before admission",
                         False, 409)
 
-    body_digest = hashlib.sha256(raw).hexdigest()
-    relationship_id = relationship["relationship_id"]
-
-    # Capacity comes from Redis, not from a counter this process keeps. A
-    # restarted API had a queue depth of zero while work was running, and a
-    # stale dictionary entry could hold a slot against a finished attempt for
-    # the life of the process.
-    #
-    # There is deliberately NO "this attempt is already known" refusal here. A
-    # client that retries after a lost response sends the same envelope under
-    # the same key, and rejecting that would turn the retry idempotency exists
-    # for into a 409. `enqueue` distinguishes the two cases — same key and same
-    # body replays the original receipt, same key and a different body
-    # conflicts — and a duplicate that reaches the stream anyway is suppressed
-    # by the executor's lease and terminal marker.
-    if _receipt_backend.active_attempts(relationship_id) >= MAX_ACTIVE:
-        return _failure("unavailable", "worker is at capacity", True, 429)
-
-    payload = _attempt_record(envelope, "queued").model_dump()
-
-    # THE RECEIPT, committed atomically. Nothing below this line may return 202
-    # unless the envelope is in the dispatch stream, and nothing may return an
-    # error once it is: `enqueue` writes the entry and its acceptance together.
     try:
-        stored = _receipt_backend.enqueue(
-            envelope, scope=scope, body_digest=body_digest,
-            idempotency_key=idempotency_key, epoch=_pairing.epoch(),
-            attempt_payload=payload)
+        # Lock package expiry against admission from the manifest check
+        # through the durable receipt. Chat has no package dependency.
+        with (_packages.locked() if envelope.task_type == "code" else nullcontext()):
+            if (reason := _unsupported(envelope)) is not None:
+                semantic_terms = ("profile", "inference", "reasoning", "decoder",
+                                  "context", "workflow mode")
+                code = ("incompatible_profile" if any(term in reason for term in semantic_terms)
+                        else "invalid_request")
+                return _failure(code, reason, False, 422)
+            if not _pairing.is_active(relationship_id):
+                return _failure("permission_denied", "relationship was revoked", False, 403)
+            # Unknown depth closes admission. Capacity itself is enforced
+            # atomically by enqueue, including concurrent receipt replay.
+            _receipt_backend.active_attempts(relationship_id)
+            payload = _attempt_record(envelope, "queued").model_dump()
+            stored = _receipt_backend.enqueue(
+                envelope, scope=scope, body_digest=body_digest,
+                idempotency_key=idempotency_key, epoch=relationship["epoch"],
+                attempt_payload=payload, max_active=MAX_ACTIVE)
     except dispatch_module.DispatchError as exc:
         return _failure(exc.code, exc.message, exc.retryable, exc.status)
+    except OSError:
+        return _failure("internal_error", "package storage is unavailable", True, 503)
 
     return JSONResponse(status_code=202, content=stored,
                         headers={VERSION_HEADER: v1.CONTRACT_VERSION})

@@ -1,6 +1,8 @@
 # Independent findings and follow-up experiments
 
-[Batch 4](forensic-batch-4.md) records the NM01 commit and cancellation boundary and NM02 queue handoff fixes, including controlled thread regressions.
+[Batch 5](forensic-batch-5.md) covers NW01 lease ownership, NW02 annotated OCI manifests and NC06 worker Proof Card provenance. The original reproductions below describe the baseline.
+
+[Batch 4](forensic-batch-4.md) records the NM01 commit and cancellation boundary and NM02 queue handoff fixes. [PR #103](forensic-batch-4.md#pr-103-defensive-fixes) extends NM02 coverage to failed thread starts, same-model retry and continued queue processing after a failed launch.
 
 [Batch 3](forensic-batch-3.md) records NR01–04 changes and the remaining host checks for registry recovery, signed entitlements and a fresh macOS setup.
 

@@ -1,6 +1,16 @@
 # Offline verification ledger
 
-## Batch 4 · 19 December 2026
+## Batch 5 · Sandbox and optional worker
+
+The [LF ledger, hashes and retry evidence](forensic-batch-5.md#clean-lf-verification) cover 2,482 Python and 266 Node outcomes. The integrated suite results include 2,672 passes, 75 skips and one 30-second guard timeout. That case passed in 18.339 seconds on its own. **2,748 run, 2,673 passed, 75 skipped, zero remaining failures or errors.** The 112 exclusions, deployment gates and native sandbox checks remain separate.
+
+## Batch 4 · PR #103
+
+The [defensive patch and LF evidence](forensic-batch-4.md#pr-103-clean-lf-verification) cover 2,442 Python and 266 Node outcomes. The parallel run recorded 2,632 passes, 75 skips and one guard timeout. The isolated retry passed in 17.426 seconds under the unchanged 30-second limit. Counting each test once gives **2,708 run, 2,633 passed, 75 skipped and zero remaining failures or errors**. The 112 excluded methods remain separate.
+
+The seven-file diff from `04e1387` to `bbe5721` has SHA-256 `98e9112f5355f4643a4000e805364c28a8ea3827ef6d4e065e1270488bb26183`. The merge at `f5f6252` preserved the tested tree.
+
+## Original Batch 4 · 19 December 2026
 
 [Clean LF verification](forensic-batch-4.md#clean-lf-verification) covered 2,438 Python and 265 Node outcomes. After reruns, 2,628 passed and 75 skipped with no remaining failures or errors. The report records the source digest, 112 excluded methods and native acceptance checks.
 

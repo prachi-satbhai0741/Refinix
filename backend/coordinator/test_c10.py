@@ -212,6 +212,14 @@ class TestProofCards(Base):
         db.set_attempt_state(self.c.conn, attempt_id, "validating")
         db.set_attempt_state(self.c.conn, attempt_id, "completed")
 
+    def test_worker_generation_missing_pod_is_never_labelled_local(self):
+        job = self.job()
+        self.finish(self.attempt(job, node_id=str(uuid.uuid4())))
+        entry = proof.job_card(self.c, job)["attempts"][0]
+        self.assertEqual(entry["where"], device.PEER)
+        self.assertIn("worker", entry["sources"]["pod"])
+        self.assertNotIn("coordinator", entry["sources"]["pod"])
+
     def test_a_local_attempt_carries_no_pod_evidence(self):
         job_id = self.job()
         attempt_id = self.attempt(job_id)

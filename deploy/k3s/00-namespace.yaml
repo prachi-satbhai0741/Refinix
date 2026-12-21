@@ -22,14 +22,19 @@ spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
 ---
-# Cluster DNS only. Without this every name lookup fails under default-deny.
+# Cluster DNS for worker workloads and the explicit networking probes.
+# Validation Pods must not match any policy granting egress.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-dns
   namespace: aegisforge
 spec:
-  podSelector: {}
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [aegisforge-worker, netcheck-unlabelled, netcheck-pod-network]
   policyTypes: [Egress]
   egress:
     - to:

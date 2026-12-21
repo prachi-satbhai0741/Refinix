@@ -369,16 +369,54 @@ class TestSandboxValidation(Base):
                 patch.object(Coordinator, "worker_client", return_value=worker):
             return self.c.code.validate(self.repo_id, proposal["proposal_id"])
 
-    def test_a_passing_validation_is_recorded_with_its_evidence(self):
+    def test_worker_claim_alone_cannot_prove_a_minimum_test_count(self):
         proposal = self.proposal()
         worker = FakeWorker(self.result())
         record = self.validate_it(proposal, worker)
-        self.assertTrue(record["passed"])
+        self.assertFalse(record["passed"])
+        self.assertIsNone(record["tests_run"])
+        self.assertIn("unverified", record["detail"])
         self.assertTrue(record["observed"])
         self.assertEqual(record["command"], ["python3", "-m", "unittest"])
         self.assertEqual(record["image_digest"], "b" * 64)
         self.assertEqual(record["patch_sha256"], proposal["digest"])
         self.assertEqual(self.on_disk(), PROJECT)
+
+    def test_code_cancel_sends_delete_even_when_stream_is_quiet(self):
+        import threading
+        for capability in ("code.generate", "code.validate"):
+            with self.subTest(capability=capability):
+                sent, cancel = threading.Event(), threading.Event()
+                deletes = []
+                class Quiet(FakeWorker):
+                    def stream(worker, job_id, attempt_id, after=0):
+                        cancel.set()
+                        self.assertTrue(sent.wait(2))
+                        yield from ()
+
+                    def cancel(worker, job_id, attempt_id):
+                        deletes.append((job_id, attempt_id))
+                        sent.set()
+                        return True
+
+                worker = Quiet("")
+                route = self.route()
+                job = self.c.code._code_job("test cancellation", cancel=cancel)
+                with patch.object(Coordinator, "worker_client", return_value=worker), self.assertRaises(
+                        code_service.CodeError):
+                    self.c.code._remote_step(
+                        job_id=job, route=route, request="test cancellation", capability=capability,
+                        cancel=cancel, inference=(profiles.request(
+                            v1.ExecutionProfile.model_validate(route.profile), reasoning="disabled",
+                            decoder="json_schema", decoder_schema_sha256=profiles.schema_sha256(
+                                codeflow.PROPOSAL_SCHEMA)) if capability == "code.generate" else None),
+                        package=lambda attempt_id: codeflow.build_package(
+                            [{"path": "a.py", "text": "a", "sha256": digest("a"), "bytes": 1}],
+                            workspace_id=self.c.workspace_id, relationship_id=self.relationship_id,
+                            attempt_id=attempt_id))
+                self.assertEqual(deletes, [(job, worker.envelopes[0].attempt_id)])
+                row = self.c.conn.execute("SELECT state FROM jobs WHERE job_id=?", (job,)).fetchone()
+                self.assertEqual(row["state"], "cancelled")
 
     def test_validation_uses_a_separate_attempt_from_generation(self):
         proposal = self.proposal()

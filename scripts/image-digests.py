@@ -27,6 +27,7 @@ Standard library only. Reads the archive; changes nothing.
 
 import hashlib
 import json
+import re
 import sys
 import tarfile
 
@@ -39,43 +40,124 @@ def _archive_sha256(path: str) -> str:
     return digest.hexdigest()
 
 
+INDEX_TYPES = {
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+}
+MANIFEST_TYPES = {
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+}
+CONFIG_TYPES = {
+    "application/vnd.oci.image.config.v1+json",
+    "application/vnd.docker.container.image.v1+json",
+}
+MAX_METADATA_BYTES = 8 * 1024 * 1024
+
+
 def _member(tar: tarfile.TarFile, name: str):
-    try:
-        return tar.extractfile(name)
-    except KeyError:
-        return None
+    matches = [member for member in tar.getmembers() if member.name == name]
+    if len(matches) != 1 or not matches[0].isfile():
+        raise ValueError("archive member is missing, ambiguous or irregular")
+    return tar.extractfile(matches[0])
+
+
+def _metadata(handle):
+    raw = handle.read(MAX_METADATA_BYTES + 1)
+    if len(raw) > MAX_METADATA_BYTES:
+        raise ValueError("image metadata exceeds the size limit")
+    return json.loads(raw)
+
+
+def _descriptor_blob(tar, descriptor, *, metadata=False):
+    digest = descriptor["digest"]
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise ValueError("image descriptor has an invalid digest")
+    expected = descriptor["size"]
+    if type(expected) is not int or expected < 0:
+        raise ValueError("image descriptor has an invalid size")
+    if metadata and expected > MAX_METADATA_BYTES:
+        raise ValueError("image metadata exceeds the size limit")
+    calculated = hashlib.sha256()
+    chunks = []
+    with _member(tar, f"blobs/sha256/{digest[7:]}") as handle:
+        remaining = expected
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            remaining -= len(block)
+            if remaining < 0:
+                raise ValueError("image descriptor size mismatch")
+            calculated.update(block)
+            if metadata:
+                chunks.append(block)
+    if remaining or calculated.hexdigest() != digest[7:]:
+        raise ValueError("image descriptor digest or size mismatch")
+    if metadata:
+        return json.loads(b"".join(chunks))
+
+
+def _platform_matches(platform):
+    return platform.get("os") == "linux" and platform.get("architecture") == "amd64"
+
+
+def _image_candidates(tar, descriptors, *, depth=0):
+    if depth > 8:
+        raise ValueError("image index nesting exceeds the depth limit")
+    for entry in descriptors:
+        media_type = entry["mediaType"]
+        platform = entry.get("platform")
+        if media_type in INDEX_TYPES:
+            if platform is not None and not _platform_matches(platform):
+                continue
+            document = _descriptor_blob(tar, entry, metadata=True)
+            if document.get("mediaType", media_type) != media_type or document.get("schemaVersion") != 2:
+                raise ValueError("image index does not match its descriptor")
+            yield from _image_candidates(tar, document["manifests"], depth=depth + 1)
+        elif media_type in MANIFEST_TYPES:
+            if platform is not None and not _platform_matches(platform):
+                continue
+            document = _descriptor_blob(tar, entry, metadata=True)
+            if document.get("mediaType", media_type) != media_type or document.get("schemaVersion") != 2:
+                raise ValueError("image manifest does not match its descriptor")
+            config_ref = document["config"]
+            annotations = entry.get("annotations", {})
+            attestation = annotations.get("vnd.docker.reference.type") == "attestation-manifest"
+            if attestation or document.get("artifactType"):
+                # BuildKit attestations carry a subject reference and in-toto
+                # payloads. Ordinary OCI annotations do not change image type.
+                subject = (document.get("subject", {}).get("digest")
+                           or annotations.get("vnd.docker.reference.digest", ""))
+                layers = document["layers"]
+                if (subject and re.fullmatch(r"sha256:[0-9a-f]{64}", subject)
+                        and layers and all(layer["mediaType"] == "application/vnd.in-toto+json"
+                                           for layer in layers)):
+                    continue
+                raise ValueError("unrecognised image artifact")
+            if config_ref["mediaType"] not in CONFIG_TYPES:
+                raise ValueError("image manifest has an unsupported config type")
+            config = _descriptor_blob(tar, config_ref, metadata=True)
+            if not _platform_matches(config):
+                if platform is not None:
+                    raise ValueError("image config platform contradicts its descriptor")
+                continue
+            yield entry, document
 
 
 def _oci(tar: tarfile.TarFile, archive: str) -> int:
-    index = json.load(_member(tar, "index.json"))
-    descriptors = index.get("manifests") or []
-    if not descriptors:
-        print("index.json lists no manifests", file=sys.stderr)
-        return 1
-    if len(descriptors) != 1:
-        print(f"note: {len(descriptors)} top-level descriptors; build with "
-              "--provenance=false --sbom=false for one", file=sys.stderr)
-
-    def blob(digest: str):
-        return _member(tar, f"blobs/sha256/{digest.split(':', 1)[1]}")
-
-    top = descriptors[0]
-    document = json.load(blob(top["digest"]))
-    manifest_digest = top["digest"]
-
-    # An index points at per-platform manifests; unwrap to the linux/amd64 one,
-    # skipping attestation descriptors, which carry annotations instead.
-    if str(document.get("mediaType", "")).endswith("index.v1+json"):
-        platform_manifests = [
-            m for m in document.get("manifests", [])
-            if m.get("platform", {}).get("architecture") == "amd64"
-            and m.get("platform", {}).get("os") == "linux"
-            and "annotations" not in m]
-        if not platform_manifests:
-            print("no linux/amd64 image manifest in this archive", file=sys.stderr)
-            return 1
-        manifest_digest = platform_manifests[0]["digest"]
-        document = json.load(blob(manifest_digest))
+    with _member(tar, "index.json") as handle:
+        index = _metadata(handle)
+    if index.get("schemaVersion") != 2:
+        raise ValueError("unsupported image index schema")
+    candidates = []
+    for candidate in _image_candidates(tar, index["manifests"]):
+        if candidates:
+            raise ValueError("multiple linux/amd64 image manifests in this archive")
+        candidates.append(candidate)
+    if not candidates:
+        raise ValueError("no linux/amd64 image manifest in this archive")
+    entry, document = candidates[0]
+    manifest_digest = entry["digest"]
+    for layer in document["layers"]:
+        _descriptor_blob(tar, layer)
 
     print(f"format           OCI layout (index.json)")
     print(f"manifest_digest  {manifest_digest}")
@@ -87,8 +169,9 @@ def _oci(tar: tarfile.TarFile, archive: str) -> int:
 
 
 def _docker_archive(tar: tarfile.TarFile, archive: str) -> int:
-    entries = json.load(_member(tar, "manifest.json"))
-    entry = entries[0] if entries else {}
+    with _member(tar, "manifest.json") as handle:
+        entries = _metadata(handle)
+    entry = entries[0] if len(entries) == 1 else {}
     config_name = entry.get("Config", "")
     config_digest = ("sha256:" + config_name.split("/")[-1].removesuffix(".json")
                      if config_name else "unavailable")
@@ -110,13 +193,17 @@ def _docker_archive(tar: tarfile.TarFile, archive: str) -> int:
 
 
 def main(path: str) -> int:
-    archive = _archive_sha256(path)
-    with tarfile.open(path) as tar:
-        names = set(tar.getnames())
-        if "index.json" in names:
-            return _oci(tar, archive)
-        if "manifest.json" in names:
-            return _docker_archive(tar, archive)
+    try:
+        archive = _archive_sha256(path)
+        with tarfile.open(path) as tar:
+            names = set(tar.getnames())
+            if "index.json" in names:
+                return _oci(tar, archive)
+            if "manifest.json" in names:
+                return _docker_archive(tar, archive)
+    except (OSError, tarfile.TarError, KeyError, ValueError, TypeError, AttributeError) as exc:
+        print(f"invalid image archive: {exc}", file=sys.stderr)
+        return 1
     print("unrecognised archive: neither index.json nor manifest.json is present",
           file=sys.stderr)
     return 1

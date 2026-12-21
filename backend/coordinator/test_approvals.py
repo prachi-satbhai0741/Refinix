@@ -11,6 +11,7 @@ Standard library only. No model, no worker, no network.
 
 from __future__ import annotations
 
+import json
 import hashlib
 import tempfile
 import unittest
@@ -84,6 +85,9 @@ class Base(unittest.TestCase):
             self.c.conn, workspace_id=self.c.workspace_id,
             proposal_id=proposal["proposal_id"], job_id=None, attempt_id=None,
             node_id="test-sandbox", patch_sha256=proposal["digest"], result={
+                # Simulate independent evidence to exercise write policy in isolation.
+                "pod": {"test_count_verified": True,
+                        "inputs_sha256": self.c.code._local_binding(proposal)["inputs_sha256"]},
                 "observed": True, "job_state": "succeeded", "passed": True,
                 "result": {"command": list(code_service.VALIDATION_COMMAND),
                            "exit_status": 0, "stdout": "", "stderr": "Ran 1 test\nOK",
@@ -311,6 +315,44 @@ class TestBatchOne(Base):
 
 
 class TestApprovalBinding(Base):
+    def test_changed_or_missing_unedited_input_preserves_write_approval(self):
+        proposal = self.proposal(("alpha.py",))
+        selection = [{"path": name, "sha256": digest(ORIGINAL[name])}
+                     for name in ("alpha.py", "beta.py")]
+        with self.c.conn:
+            self.c.conn.execute("UPDATE proposals SET selection_json=? WHERE proposal_id=?",
+                                (json.dumps(selection), proposal["proposal_id"]))
+        proposal["selection"] = selection
+        self.record_passing_validation(proposal)
+        approval = self.ask(proposal)["approval_id"]
+        self.c.code.decide(approval, True)
+        context = self.project / "beta.py"
+        for missing in (False, True):
+            if missing:
+                context.unlink()
+            else:
+                context.write_bytes(b"other context")
+            with self.assertRaises(code_service.CodeError) as caught:
+                self.c.code.apply(self.repo_id, proposal["proposal_id"], approval_id=approval)
+            self.assertEqual(caught.exception.code, "validation_stale")
+            self.assertIsNone(db.operation_for_approval(self.c.conn, approval, self.c.workspace_id))
+            self.assertEqual((self.project / "alpha.py").read_text(), ORIGINAL["alpha.py"])
+        context.write_bytes(ORIGINAL["beta.py"].encode())
+        self.assertEqual(self.c.code.apply(self.repo_id, proposal["proposal_id"],
+                                           approval_id=approval)["state"], "applied")
+
+    def test_legacy_worker_pass_is_neither_advertised_nor_accepted(self):
+        proposal = self.proposal()
+        with self.c.conn:
+            self.c.conn.execute("UPDATE proposal_validations SET pod_json=NULL WHERE proposal_id=?",
+                                (proposal["proposal_id"],))
+        validation = self.c.code.state(self.repo_id)["validation"]
+        self.assertFalse(validation["passed"])
+        self.assertIsNone(validation["tests_run"])
+        with self.assertRaises(code_service.CodeError) as caught:
+            self.c.code.apply(self.repo_id, proposal["proposal_id"])
+        self.assertEqual(caught.exception.code, "validation_required")
+
     def test_apply_refuses_a_proposal_without_current_passing_validation(self):
         proposal = self.unvalidated_proposal()
         with self.assertRaises(code_service.CodeError) as caught:
@@ -565,11 +607,12 @@ class TestWriteRecovery(Base):
         _proposal, _approval, _operation = self.approved_operation()
         (self.project / "beta.py").write_bytes(b"someone else was here\n")
         resumed = self.restart().resumed_writes
-        states = {item["path"]: item["state"] for item in resumed[0]["results"]}
-        self.assertEqual(states["beta.py"], "rejected_stale")
+        self.assertEqual(resumed[0]["state"], "failed")
+        self.assertIn("beta.py", resumed[0]["detail"])
+        self.assertEqual((self.project / "alpha.py").read_text(), ORIGINAL["alpha.py"])
         self.assertEqual((self.project / "beta.py").read_text(),
                          "someone else was here\n")
-        self.assertEqual(resumed[0]["state"], "partially_applied")
+        self.assertEqual((self.project / "gamma.py").read_text(), ORIGINAL["gamma.py"])
 
     def test_recovery_resumes_only_the_approved_operation(self):
         _proposal, _approval, _operation = self.approved_operation(("alpha.py",))

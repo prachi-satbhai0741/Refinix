@@ -17,6 +17,8 @@ kind: Pod
 metadata:
   name: netcheck-pod-network
   namespace: aegisforge
+  labels:
+    app: netcheck-pod-network
 spec:
   restartPolicy: Never
   automountServiceAccountToken: false

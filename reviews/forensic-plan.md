@@ -1,6 +1,6 @@
 # Remediation sequence and acceptance criteria
 
-Batch 0 is recorded at ff9408f and Batch 1 at f25cf50. The [Batch 2 review](forensic-batch-2.md) covers PR #99. [Batch 3](forensic-batch-3.md) is in the current baseline. [Batch 4](forensic-batch-4.md) has uncommitted local changes. Later batches, package exercises and policy decisions remain open. ID ranges below are inclusive. Use the [matrix](forensic-matrix.md) and [new findings](forensic-findings.md) for each failure oracle. Preserve failing examples before modifying behavior. Separate commits by invariant and review them before combining release evidence.
+Batch 0 is recorded at ff9408f and Batch 1 at f25cf50. The [Batch 2 review](forensic-batch-2.md) covers PR #99. [Batch 3](forensic-batch-3.md) is in the current baseline. [Batch 4 and its defensive fixes](forensic-batch-4.md#pr-103-defensive-fixes) merged in PR #103 at f5f6252. [Batch 5](forensic-batch-5.md) has local source and test changes. Native and cluster acceptance, package exercises and policy decisions remain open. ID ranges below are inclusive. Use the [matrix](forensic-matrix.md) and [new findings](forensic-findings.md) for each failure oracle. Preserve failing examples before modifying behavior. Separate commits by invariant and review them before combining release evidence.
 
 ## 0 · Establish reliable gates
 
@@ -40,13 +40,15 @@ Exit on empty and incomplete publication rejection, package mix rejection, clean
 
 ## 4 · Give model operations a single owner
 
-**Implemented locally and tested offline.** The [Batch 4 report](forensic-batch-4.md) records the 18 findings, LF reruns and outstanding runtime, transfer and WebView checks.
+**Merged and tested offline.** The [Batch 4 report](forensic-batch-4.md) records the 18 findings, PR #103 regressions, LF retry evidence and outstanding runtime, transfer and WebView checks.
 
 R17, R34–35, R39, R45–47, R58, R60, R63, R66, R71, R73, R80–81, R85, NM01–02. Use [model chapter](forensic-models.md). Fix inherited runtime binding and owned-process cleanup first. Synchronize queue relinquishment and commit versus cancellation in provisioning.py. Share transfer semantics with hub.py only where protocols agree. Preserve valid partial prefixes and final verification. Reserve removal against inference and coalesce only identical immutable file checks. Derive limits and eligibility once for admission, UI, context and readiness. Fix Browse identity, pre-install status, popover, disk refresh and stale guide separately.
 
 Depends on batch 1 terminal state and batch 2 receipt semantics. Exit on deterministic queue handoff, cancellation on both sides of commit, redirect, malformed range, interruption, disk-full, concurrent unload and startup failures. Verify existing external Ollama survives close and each owned process binds correctly on all targets. Run real model fit, Unicode paths and cold-start measurements only with approval. Roll back scheduler changes after draining or checkpointing staging. Keep external weights and verified manifests intact. Do not impose arbitrary hardware thresholds.
 
 ## 5 · Qualify standalone sandbox, then mesh separately
+
+**Implemented locally with offline regressions.** The [Batch 5 report](forensic-batch-5.md) separates command exit from verified test evidence. Ubuntu qualification remains withheld. Optional mesh changes need independent deployment checks, especially R36.
 
 **Standalone Ubuntu gate** R07–08. Serialize journal updates and enforce honest test evidence in sandbox_local.py and sandbox_launcher.py. Require overlapping runs and crash cleanup plus independent network, filesystem, resource and cancellation checks before advertising validation. A test process cannot attest its own minimum count. Preserve explicit local Apply labeling. On failure stop offering validated status and retain cleanup records. No unbounded execution fallback.
 

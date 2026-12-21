@@ -181,7 +181,9 @@ class TestRunner(SimulatedLinux, unittest.TestCase):
             host = FakeHost(PASS)
             report = self.sandbox(host, Path(folder)).validate(
                 [{"path": "test_x.py", "text": "x", "sha256": "a" * 64}])
-            self.assertTrue(sandbox_local.passed(report), report)
+            self.assertTrue(sandbox_local.command_completed(report), report)
+            self.assertFalse(sandbox_local.passed(report))
+            self.assertIsNone(report["tests_run"])
             run = next(c for c in host.commands if c[0] == "systemd-run")
             for wanted in ("--user", "--wait", "--collect",
                            "--property=RestrictAddressFamilies=",
@@ -227,7 +229,8 @@ class TestRunner(SimulatedLinux, unittest.TestCase):
                 self.assertEqual(mount[-2:], ["-o", "rw,nosuid,nodev"])
                 self.assertIn(["fusermount3", "-u", mount[2]], host.commands)
                 self.assertFalse(any(c[0] == "udisksctl" for c in host.commands))
-                self.assertTrue(sandbox_local.passed(report))
+                self.assertTrue(sandbox_local.command_completed(report))
+                self.assertFalse(sandbox_local.passed(report))
                 self.assertEqual(bool(sandbox.stuck_runs()), busy)
                 self.assertEqual(Path(mount[1]).exists(), busy)
                 self.assertEqual(sandbox.status()["available"], not busy)
@@ -255,6 +258,80 @@ class TestRunner(SimulatedLinux, unittest.TestCase):
             self.assertEqual(sandbox._journal()["runs"], {})
             self.assertFalse(any((Path(folder) / "sandbox" / "runs").iterdir()))
 
+    def test_cleanup_does_not_overwrite_a_concurrent_journal_update(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sandbox = self.sandbox(FakeHost(PASS), Path(folder))
+            sandbox._note("old", folder="old")
+            started = threading.Event()
+            release = threading.Event()
+
+            def teardown(run):
+                started.set()
+                self.assertTrue(release.wait(5))
+                return []
+
+            with patch.object(sandbox, "_teardown", side_effect=teardown):
+                thread = threading.Thread(target=sandbox.cleanup_leftovers)
+                thread.start()
+                try:
+                    self.assertTrue(started.wait(5))
+                    sandbox._note("new", mount="new mount")
+                    self.assertEqual(set(sandbox._journal()["runs"]), {"old", "new"})
+                finally:
+                    release.set()
+                    thread.join(5)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(sandbox._journal()["runs"], {"new": {"mount": "new mount"}})
+            self.assertEqual(sandbox._active, set())
+
+    def test_overlapping_validations_keep_both_mounts_journalled(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(sandbox_local.Path, "is_file", return_value=True):
+            sandbox = self.sandbox(FakeHost(PASS, fuse=True), Path(folder))
+            ready = threading.Barrier(2)
+
+            def completed(*args):
+                ready.wait(timeout=5)
+                with sandbox._guard:
+                    runs = sandbox._journal()["runs"]
+                    self.assertEqual(len(runs), 2)
+                    self.assertTrue(all(run.get("mount") for run in runs.values()))
+                ready.wait(timeout=5)
+                return {"ran": True, "exit_status": 0}, ""
+
+            with patch.object(sandbox, "_run", side_effect=completed):
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    validations = [executor.submit(sandbox.validate, []) for _ in range(2)]
+                    for validation in validations:
+                        validation.result(timeout=10)
+            self.assertEqual(sandbox._journal()["runs"], {})
+            self.assertFalse(sandbox.host.mounts)
+            self.assertFalse(sandbox._active)
+
+    def test_initial_journal_failure_never_leaves_an_active_run_or_workspace(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(sandbox_local.Path, "is_file", return_value=True):
+            host = FakeHost(PASS)
+            sandbox = self.sandbox(host, Path(folder))
+            with patch.object(sandbox, "_save", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    sandbox.validate([])
+            self.assertFalse(sandbox._active)
+            self.assertFalse((sandbox.home / "runs").exists())
+            self.assertFalse(host.commands)
+
+    def test_claimed_verified_count_in_launcher_report_is_untrusted(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(sandbox_local.Path, "is_file", return_value=True):
+            claimed = {**PASS, "tests_run": 999, "test_count_verified": True}
+            result = self.sandbox(FakeHost(claimed), Path(folder)).validate([])
+            self.assertTrue(sandbox_local.command_completed(result))
+            self.assertFalse(sandbox_local.passed(result))
+            self.assertIsNone(result["tests_run"])
+            self.assertFalse(result["test_count_verified"])
+
     def test_a_refused_control_or_changed_inputs_is_never_a_pass(self):
         for report in ({**PASS, "ran": False, "refused": "Landlock",
                         "error": "kernel too old"},
@@ -274,7 +351,8 @@ class TestRunner(SimulatedLinux, unittest.TestCase):
                 [{"path": "test_x.py", "text": "x", "sha256": "a" * 64}])
             self.assertTrue(report["output_truncated"])
             self.assertLessEqual(len(report["output"]), sandbox_local.OUTPUT_LIMIT)
-            self.assertTrue(sandbox_local.passed(report))
+            self.assertTrue(sandbox_local.command_completed(report))
+            self.assertFalse(sandbox_local.passed(report))
 
     def test_leftovers_are_removed_at_the_next_start(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -430,7 +508,7 @@ class TestLauncherTimeLimit(unittest.TestCase):
         self.assertEqual(result["exit_status"], 0)
         self.assertTrue(result["output_truncated"])
         self.assertFalse(result["timed_out"])
-        self.assertEqual(result["tests_run"], 1)
+        self.assertIsNone(result["tests_run"])
         self.assertLessEqual(len(result["output"]), sandbox_local.OUTPUT_LIMIT)
 
     def test_capped_output_does_not_hide_the_closing_record_from_the_parent(self):
@@ -459,7 +537,9 @@ class TestLauncherTimeLimit(unittest.TestCase):
             report, text = sandbox._run(["synthetic-launcher"], "refinix-sandbox-fixture", None,
                                        "fixture")
             report["expected_inputs_sha256"] = digest
-            self.assertTrue(sandbox_local.passed(report), report)
+            self.assertTrue(sandbox_local.command_completed(report), report)
+            self.assertFalse(sandbox_local.passed(report))
+            self.assertIsNone(report["tests_run"])
             self.assertTrue(report["output_truncated"])
             self.assertEqual(text, "y" * sandbox_local.OUTPUT_LIMIT)
 
@@ -480,22 +560,19 @@ class TestCodeWorkflow(SimulatedLinux, Base):
         route.assert_not_called()
         return record
 
-    def test_a_passing_local_validation_is_bound_and_lets_apply_proceed(self):
+    def test_clean_command_exit_requires_explicit_unvalidated_apply(self):
         proposal = self.propose_local()
         self.use_sandbox(PASS)
         record = self.validate(proposal)
-        self.assertTrue(record["passed"])
+        self.assertFalse(record["passed"])
         self.assertEqual(record["node_id"], code_service.LOCAL_SANDBOX_NODE)
         self.assertEqual(record["pod"]["qualification"], "provisional")
-        state = self.c.code.state(self.repo_id)
-        self.assertTrue(state["validation"]["matches"])
-        self.assertIsNone(state["validation_note"])
-        result = self.c.code.apply(self.repo_id, proposal["proposal_id"])
+        self.assertIsNone(record["tests_run"])
+        with self.assertRaises(CodeError):
+            self.c.code.apply(self.repo_id, proposal["proposal_id"], mode="sandbox_validated")
+        result = self.c.code.apply(self.repo_id, proposal["proposal_id"], mode="unsandboxed")
         self.assertEqual(result["state"], "applied")
         self.assertEqual(self.disk(), REPAIRED)
-        modes = [a for a in db.recent_audit(self.c.conn, self.c.workspace_id, self.repo_id)
-                 if a["action"] == "code.apply_mode"]
-        self.assertEqual(modes[0]["detail"]["mode"], "sandbox_validated")
 
     def test_after_a_failed_validation_apply_needs_the_explicit_choice(self):
         proposal = self.propose_local()
@@ -540,7 +617,14 @@ class TestCodeWorkflow(SimulatedLinux, Base):
             "import unittest\nfrom limits import exceeds\n", encoding="utf-8")
         proposal = self.propose_local(paths=["limits.py", "test_limits.py"])
         self.use_sandbox(PASS)
-        self.assertTrue(self.validate(proposal)["passed"])
+        original = self.c.local_sandbox.validate
+
+        def independent(files, *, cancel):
+            report = original(files, cancel=cancel)
+            return {**report, "tests_run": 1, "test_count_verified": True}
+
+        with patch.object(self.c.local_sandbox, "validate", side_effect=independent):
+            self.assertTrue(self.validate(proposal)["passed"])
         return proposal
 
     def test_a_changed_untouched_test_file_voids_the_sandbox_pass(self):

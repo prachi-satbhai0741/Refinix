@@ -50,7 +50,7 @@ from pathlib import Path
 from backend.coordinator import sandbox_probe
 
 PROFILE = "ubuntu-systemd-landlock"
-PROFILE_VERSION = 1
+PROFILE_VERSION = 2
 QUALIFICATION = "provisional"          # until the Ubuntu device check passes
 PYTHON = "/usr/bin/python3"
 IMAGE_BYTES = 256 * 1024 ** 2
@@ -171,7 +171,8 @@ class LocalSandbox:
         # The parent's own limit, beyond the service's RuntimeMaxSec.
         self.deadline_seconds = DEADLINE_SECONDS + 60
         self._active: set[str] = set()
-        self._guard = threading.Lock()
+        self._guard = threading.RLock()
+        self._cleanup_guard = threading.Lock()
 
     # -- what can run here ---------------------------------------------------
     def status(self) -> dict:
@@ -229,42 +230,55 @@ class LocalSandbox:
         os.replace(temporary, self.home / "journal.json")
 
     def _note(self, run_id: str, **fields) -> None:
-        journal = self._journal()
-        journal["runs"].setdefault(run_id, {}).update(fields)
-        self._save(journal)
+        with self._guard:
+            journal = self._journal()
+            journal["runs"].setdefault(run_id, {}).update(fields)
+            self._save(journal)
+
+    def _finish_cleanup(self, run_id: str, run: dict) -> bool:
+        """Retain the claimed record until teardown is confirmed."""
+        try:
+            problems = self._teardown(run)
+        except Exception as exc:
+            problems = [f"cleanup interrupted: {type(exc).__name__}: {exc}"]
+        with self._guard:
+            try:
+                journal = self._journal()
+                if problems:
+                    journal["runs"][run_id].update(
+                        cleanup_problems=problems,
+                        cleanup_attempts=int(run.get("cleanup_attempts") or 0) + 1,
+                        cleanup_failed_at=_stamp())
+                else:
+                    journal["runs"].pop(run_id, None)
+                self._save(journal)
+            finally:
+                self._active.discard(run_id)
+        return not problems
 
     def cleanup_leftovers(self) -> list[str]:
-        """At startup and before each run: finish cleaning up earlier runs.
-
-        A run's record is removed only when its cleanup is confirmed;
-        otherwise it stays, with what failed, for the next attempt. Runs in
-        progress in this process are never touched.
-        """
+        """Claim inactive records and clean each without overwriting other runs."""
         cleaned = []
-        with self._guard:
-            active = set(self._active)
-        journal = self._journal()
-        for run_id, run in list(journal["runs"].items()):
-            if run_id in active:
-                continue
-            problems = self._teardown(run)
-            if problems:
-                run["cleanup_problems"] = problems
-                run["cleanup_attempts"] = int(run.get("cleanup_attempts") or 0) + 1
-                run["cleanup_failed_at"] = _stamp()
-            else:
-                cleaned.append(run_id)
-                del journal["runs"][run_id]
-        self._save(journal)
+        with self._cleanup_guard:
+            with self._guard:
+                candidates = [run_id for run_id in self._journal()["runs"]
+                              if run_id not in self._active]
+            for run_id in candidates:
+                with self._guard:
+                    run = self._journal()["runs"].get(run_id)
+                    if run is None or run_id in self._active:
+                        continue
+                    self._active.add(run_id)
+                if self._finish_cleanup(run_id, run):
+                    cleaned.append(run_id)
         return cleaned
 
     def stuck_runs(self) -> list[str]:
         """Earlier runs whose workspace could not be detached yet."""
         with self._guard:
-            active = set(self._active)
-        return [f"{run_id}: {', '.join(run.get('cleanup_problems') or [])}"
-                for run_id, run in self._journal()["runs"].items()
-                if run_id not in active and run.get("cleanup_problems")]
+            return [f"{run_id}: {', '.join(run.get('cleanup_problems') or [])}"
+                    for run_id, run in self._journal()["runs"].items()
+                    if run_id not in self._active and run.get("cleanup_problems")]
 
     def _teardown(self, run: dict) -> list[str]:
         """Stop the service and detach the storage; what could not be done.
@@ -366,12 +380,12 @@ class LocalSandbox:
         run_id = uuid.uuid4().hex[:12]
         nonce = secrets.token_hex(16)
         folder = self.home / "runs" / run_id
-        folder.mkdir(parents=True, mode=0o700)
         unit = f"{UNIT_PREFIX}{run_id}"
         with self._guard:
+            self._note(run_id, unit=unit, method=method, folder=str(folder), started_at=_stamp())
             self._active.add(run_id)
-        self._note(run_id, unit=unit, method=method, folder=str(folder), started_at=_stamp())
         try:
+            folder.mkdir(parents=True, mode=0o700)
             mount, device = self._mount(run_id, folder, method)
             self._note(run_id, mount=str(mount))
             staged = []
@@ -406,18 +420,8 @@ class LocalSandbox:
             return report
         finally:
             with self._guard:
-                self._active.discard(run_id)
-            run = self._journal()["runs"].get(run_id, {})
-            problems = self._teardown(run)
-            journal = self._journal()
-            if problems:
-                # Kept, with what failed, so the next start or run retries it.
-                journal["runs"].setdefault(run_id, run).update(
-                    cleanup_problems=problems, cleanup_attempts=1,
-                    cleanup_failed_at=_stamp())
-            else:
-                journal["runs"].pop(run_id, None)
-            self._save(journal)
+                run = self._journal()["runs"][run_id]
+            self._finish_cleanup(run_id, run)
 
     def _stop_unit(self, unit: str, process) -> None:
         """Stop the whole service now, then make sure our client has ended."""
@@ -491,17 +495,29 @@ class LocalSandbox:
         if state["flooded"]:
             report["output_truncated"] = True
         report["service_exit"] = process.returncode
+        # Repository code can fabricate any unittest summary. Only the
+        # enclosing process exit and sandbox checks are observed here.
+        report["tests_run"] = None
+        report["test_count_verified"] = False
+        if report.get("ran") and report.get("exit_status") == 0 and not report.get("error"):
+            report["error"] = "Command exited successfully; the test count is unverified."
         if REPORT_MARK in text:
             text = text[:text.rindex(REPORT_MARK)]
         return report, text
 
 
-def passed(report: dict) -> bool:
-    """A pass is observed, never inferred: it ran confined, every check held,
-    the inputs matched, at least one test ran with exit status 0, the closing
-    report carried this run's code and the service itself ended normally."""
+def command_completed(report: dict) -> bool:
+    """Observe a clean command exit within the checked sandbox."""
     return (report.get("ran") is True and not report.get("refused")
+            and not report.get("timed_out")
             and report.get("service_exit") == 0
-            and report.get("exit_status") == 0 and (report.get("tests_run") or 0) >= 1
+            and report.get("exit_status") == 0
+            and bool(report.get("expected_inputs_sha256"))
             and report.get("inputs_sha256") == report.get("expected_inputs_sha256")
             and {"no sockets", "Landlock", "no signals"} <= set(report.get("controls") or []))
+
+
+def passed(report: dict) -> bool:
+    """Require independently attested counts, unavailable for repository code."""
+    return (command_completed(report) and report.get("test_count_verified") is True
+            and type(report.get("tests_run")) is int and report["tests_run"] >= 1)
