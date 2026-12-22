@@ -151,14 +151,21 @@ def find_packages(inputs: list[Path], version: str) -> dict[str, dict]:
     for folder in inputs:
         for manifest in Path(folder).rglob("*.manifest.json"):
             artifact = manifest.with_name(manifest.name[:-len(".manifest.json")])
-            record = json.loads(manifest.read_text(encoding="utf-8"))
+            manifest_bytes = manifest.read_bytes()
+            try:
+                record = qualification_record.parse(manifest_bytes)
+            except qualification_record.QualificationError as exc:
+                raise AssemblyError(f"invalid manifest {manifest}: {exc}") from exc
+            if not isinstance(record, dict) or not isinstance(record.get("embedded_identity"), dict):
+                raise AssemblyError(f"missing embedded identity in {manifest}")
             if record.get("embedded_identity", {}).get("version") != version:
                 continue
             if not artifact.is_file():
                 raise AssemblyError(f"{artifact.name} is missing beside its manifest")
             if artifact.name in found:
                 raise AssemblyError(f"{artifact.name} appears twice in the inputs")
-            found[artifact.name] = {"path": artifact, "record": record}
+            found[artifact.name] = {"path": artifact, "record": record,
+                                    "manifest_bytes": manifest_bytes}
     return found
 
 
@@ -271,9 +278,73 @@ def assemble(*, version: str, commit: str, run: dict, inputs: list[Path], out: P
     reports = find_reports(inputs)
     label = release.parse(version)
     out = Path(out)
-    if out.exists() and any(out.iterdir()):
+    if out.is_symlink() or (out.exists() and (not out.is_dir() or any(out.iterdir()))):
         raise AssemblyError(f"{out} is not empty")
-    lanes, publish, matched = {}, [], []
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".release-", dir=out.parent) as temporary:
+        staged = Path(temporary) / "candidate"
+        staged.mkdir()
+        site = _assemble_candidate(label, commit, run, packages, agreed, reports, staged,
+                                   notes, mac_check)
+        # Replace only a real, empty directory. A concurrent writer that populated it
+        # makes rmdir fail, preserving their files.
+        try:
+            had_empty_output = out.exists()
+            if had_empty_output:
+                out.rmdir()
+            try:
+                staged.rename(out)
+            except OSError:
+                if had_empty_output:
+                    out.mkdir(exist_ok=True)
+                raise
+        except OSError as exc:
+            raise AssemblyError(f"could not place candidate at {out}: {exc}") from exc
+    return site
+
+
+def _lane_report(lane: str, files: dict, reports: list[Path]) -> tuple[str, bytes]:
+    wanted = [qualification_record.package_entry(item["path"], item["record"])
+              for item in files.values()]
+    matches = set()
+    errors = []
+    for report in reports:
+        try:
+            content = report.read_bytes()
+            record = qualification_record.parse(content)
+        except (OSError, qualification_record.QualificationError) as exc:
+            raise AssemblyError(f"could not read qualification report {report}: {exc}") from exc
+        try:
+            for item in files.values():
+                qualification_record.check(record, lane, item["path"], item["record"])
+        except qualification_record.QualificationError as exc:
+            if not isinstance(record, dict):
+                raise AssemblyError(f"{report} is not a qualification record") from exc
+            entries = record.get("packages")
+            if (record.get("schema") == qualification_record.SCHEMA
+                    and record.get("kind") == qualification_record.KIND
+                    and record.get("lane") == lane and isinstance(entries, list)
+                    and any(entry in entries for entry in wanted)):
+                raise AssemblyError(f"{report} contains failing or incomplete native "
+                                    f"qualification evidence for {lane}: {exc}") from exc
+            errors.append(str(exc))
+        else:
+            if len(record["packages"]) != len(wanted):
+                raise AssemblyError(f"{report} names additional packages outside the {lane} candidate")
+            matches.add(content)
+    if len(matches) > 1:
+        raise AssemblyError(f"two distinct native qualification records qualify {lane}")
+    if not matches:
+        raise AssemblyError(
+            f"{lane} has no passing native qualification record bound to its bytes"
+            + (f": {errors[-1]}" if errors else ""))
+    return qualification_record.REPORT_NAME[lane], matches.pop()
+
+
+def _assemble_candidate(label, commit: str, run: dict, packages: dict, agreed: dict,
+                        reports: dict, out: Path, notes: str, mac_check) -> dict:
+    version = str(label)
+    lanes, entries, evidence = {}, [], {}
     for lane in LANES:
         files = {}
         for fmt in PUBLISHED[lane]:
@@ -282,6 +353,8 @@ def assemble(*, version: str, commit: str, run: dict, inputs: list[Path], out: P
             if name in packages:
                 files[fmt] = packages[name]
         if not files:
+            if label.maturity != "preview":
+                raise AssemblyError(f"{lane} is missing from this {label.maturity} release")
             lanes[lane] = {"platform": LABELS[lane][0], "architecture": LABELS[lane][1],
                            "status": "unavailable", "reason": "not built for this release",
                            "files": []}
@@ -289,6 +362,18 @@ def assemble(*, version: str, commit: str, run: dict, inputs: list[Path], out: P
         missing = [fmt for fmt in PUBLISHED[lane] if fmt not in files]
         if missing:
             raise AssemblyError(f"{lane} is missing its {missing} package(s)")
+        for fmt, item in files.items():
+            path = out / item["path"].name
+            record = item["record"]
+            if (record.get("artifact") != path.name or record.get("lane") != lane
+                    or record["embedded_identity"].get("lane") != lane
+                    or type(record.get("size")) is not int):
+                raise AssemblyError(f"{path.name} has inconsistent manifest identity")
+            shutil.copyfile(item["path"], path)
+            if path.stat().st_size != record["size"] or _sha256(path) != record["sha256"]:
+                raise AssemblyError(f"{path.name} copy does not match its recorded size and SHA-256")
+            Path(f"{path}.manifest.json").write_bytes(item["manifest_bytes"])
+            files[fmt] = {**item, "path": path}
         identities = [item["record"]["embedded_identity"] for item in files.values()]
         signing = {i.get("signing") for i in identities}
         if len(signing) != 1 or next(iter(signing)) not in SIGNING_ALLOWED[lane]:
@@ -305,21 +390,12 @@ def assemble(*, version: str, commit: str, run: dict, inputs: list[Path], out: P
                 problem = mac_check(item["path"], team, signing)
                 if problem:
                     raise AssemblyError(f"{item['path'].name}: {problem}")
-        # Every file is named, byte for byte, by a passing native record.
-        for item in files.values():
-            errors = []
-            for report in reports[lane]:
-                try:
-                    qualification_record.check(report, lane, item["path"], item["record"])
-                    if report not in matched:
-                        matched.append(report)
-                    break
-                except qualification_record.QualificationError as exc:
-                    errors.append(str(exc))
-            else:
-                raise AssemblyError(
-                    f"{item['path'].name} has no passing native qualification record "
-                    f"bound to its bytes" + (f": {errors[-1]}" if errors else ""))
+        report_name, report_bytes = _lane_report(lane, files, reports[lane])
+        (out / report_name).write_bytes(report_bytes)
+        # Keep raw host observations private. Reviewers can match the exact
+        # report to the lane without publishing scratch paths or logs.
+        evidence[lane] = {"name": report_name, "sha256": hashlib.sha256(report_bytes).hexdigest(),
+                          "packages": sorted(item["path"].name for item in files.values())}
         seal = {item["record"].get("seal") for item in files.values()}
         if lane == "macos-arm64" and signing == "unsigned" and seal != {"ad-hoc"}:
             raise AssemblyError("unsigned macOS packages must record their ad-hoc seal")
@@ -339,21 +415,10 @@ def assemble(*, version: str, commit: str, run: dict, inputs: list[Path], out: P
                      "first_install": fmt in FIRST_INSTALL,
                      "update_payload": fmt != "dmg"}
             lane_entry["files"].append(entry)
-            publish.append((entry, item))
+            entries.append(entry)
         lanes[lane] = lane_entry
-    if not publish:
+    if not entries:
         raise AssemblyError("nothing in this release can be published")
-    out.mkdir(parents=True, exist_ok=True)
-    for entry, item in publish:
-        shutil.copyfile(item["path"], out / item["path"].name)
-        # Kept beside the file for offline staging; never uploaded.
-        shutil.copyfile(f"{item['path']}.manifest.json",
-                        out / f"{item['path'].name}.manifest.json")
-    for report in matched:
-        if (out / report.name).exists():
-            raise AssemblyError(f"two {report.name} records qualified this release")
-        shutil.copyfile(report, out / report.name)
-    entries = [entry for entry, _item in publish]
     (out / "SHA256SUMS").write_text("".join(f"{e['sha256']}  {e['name']}\n"
                                             for e in sorted(entries, key=lambda e: e["name"])),
                                     encoding="utf-8")
@@ -369,6 +434,7 @@ def assemble(*, version: str, commit: str, run: dict, inputs: list[Path], out: P
             "lanes": lanes}
     (out / "release.json").write_text(json.dumps(site, indent=2) + "\n", encoding="utf-8")
     preview = {"version": str(label), "name": site["name"], "commit": commit, "run": run,
+               "native_qualification": evidence, "device_testing": "pending",
                "agreed_identity": agreed, "publish": sorted(e["name"] for e in entries)
                + ["SHA256SUMS"], "unavailable": {lane: entry["reason"]
                                                   for lane, entry in lanes.items()

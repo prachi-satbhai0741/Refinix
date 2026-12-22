@@ -51,6 +51,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backend.coordinator import release  # noqa: E402
+from scripts import qualification_record  # noqa: E402
+
 PORTS = tuple(range(8770, 8778))
 LOCAL = Path(os.environ.get("LOCALAPPDATA", "C:/")) / "Programs" / "Refinix"
 INSTALL = {"macos-arm64": Path("/Applications/Refinix.app"), "windows-x64": LOCAL,
@@ -224,10 +227,13 @@ def stop_everything(lane: str) -> None:
 
 def seed(port: int) -> list[dict]:
     """Synthetic saved work the update must keep."""
-    for title in ("Inspection summary (synthetic)", "Code review notes (synthetic)"):
+    titles = {"Inspection summary (synthetic)", "Code review notes (synthetic)"}
+    for title in sorted(titles):
         http(port, "POST", "/v1/chats", {"title": title})
-    return sorted((c["chat_id"], c.get("title")) for c in http(port, "GET", "/v1/chats")[
-        "chats"])
+    work = saved(port)
+    if not titles.issubset(title for _, title in work):
+        raise ValueError("the synthetic chats were not saved before the update")
+    return work
 
 
 def saved(port: int) -> list:
@@ -249,9 +255,9 @@ def start_update(report: Report, app: App, args, name: str) -> tuple[int | None,
     work = seed(port)
     imported = app.ask("import", path=str(args.new_bundle.resolve()))
     state = ((imported or {}).get("updates") or {}).get("download") or {}
-    report.record(f"{name}: the signed bundle for N+1 is verified", state.get("state")
-                  == "verified", imported)
-    if state.get("state") != "verified":
+    verified = state.get("state") == "verified" and state.get("version") == args.new_version
+    report.record(f"{name}: the signed bundle for N+1 is verified", verified, imported)
+    if not verified:
         return None, work
     http(port, "POST", "/v1/updates/prepare")
     deadline, install = time.monotonic() + 600, {}
@@ -260,9 +266,10 @@ def start_update(report: Report, app: App, args, name: str) -> tuple[int | None,
         if install.get("state") in ("ready", "failed"):
             break
         time.sleep(1)
-    report.record(f"{name}: prepared for Install and restart", install.get("state") == "ready",
+    ready = install.get("state") == "ready" and install.get("version") == args.new_version
+    report.record(f"{name}: prepared for Install and restart", ready,
                   {k: install.get(k) for k in ("state", "error", "method", "version")})
-    if install.get("state") != "ready":
+    if not ready:
         return None, work
     return port, work
 
@@ -289,7 +296,7 @@ def journey_update(report: Report, app: App, args) -> None:
                   installed_version(args.lane))
     if port:
         after = saved(port)
-        report.record("update: the saved work is unchanged", after == work,
+        report.record(OUTCOMES["update"], after == work,
                       {"before": len(work), "after": len(after)})
 
 
@@ -311,7 +318,7 @@ def journey_rollback(report: Report, app: App, args) -> None:
                   installed_version(args.lane) == args.old_version,
                   installed_version(args.lane))
     port, status = wait_for_app(app.data_root, 180, args.old_version)
-    report.record("rollback: N reopens with the saved work unchanged",
+    report.record(OUTCOMES["rollback"],
                   status is not None and saved(port) == work,
                   {"reopened": status is not None})
 
@@ -385,12 +392,52 @@ def journey_interrupt(report: Report, app: App, args) -> None:
         report.record("interrupt: the restored or completed tree matches its file list",
                       problem is None, problem)
     port, status = wait_for_app(app.data_root, 300, expected)
-    report.record("interrupt: the saved work is unchanged",
+    report.record(OUTCOMES["interrupt"],
                   status is not None and saved(port) == work, {"reopened": status is not None})
 
 
 JOURNEYS = {"update": journey_update, "rollback": journey_rollback,
             "interrupt": journey_interrupt}
+
+
+def inputs(old: Path, bundle: Path) -> dict:
+    """Bind the starting installer and signed offline bundle to this exercise."""
+    return {"old": qualification_record.artifact_bytes(old),
+            "bundle": qualification_record.artifact_bytes(bundle)}
+
+
+# An interrupted run can have passing setup checks and no recovery evidence.
+OUTCOMES = {
+    "update": "update: the saved work is unchanged",
+    "rollback": "rollback: N reopens with the saved work unchanged",
+    "interrupt": "interrupt: the saved work is unchanged",
+}
+
+
+def covers_run(record: dict, *, lane: str, old: Path, bundle: Path,
+               old_version: str, new_version: str) -> bool:
+    """The hosted summary requires all journeys against this run's inputs."""
+    if not isinstance(record, dict):
+        return False
+    checks = record.get("checks")
+    if not isinstance(checks, list) or not all(
+            isinstance(item, dict) and item.get("passed") is True
+            and item.get("skipped", False) is False for item in checks):
+        return False
+    observed = [item.get("check") for item in checks]
+    if any(observed.count(check) != 1 for check in OUTCOMES.values()):
+        return False
+    names = record.get("journeys")
+    try:
+        artifacts = inputs(old, bundle)
+    except OSError:
+        return False
+    return (record.get("kind") == "update-journey" and record.get("lane") == lane
+            and record.get("passed") is True and record.get("complete") is True
+            and isinstance(names, list) and len(names) == len(JOURNEYS)
+            and all(name in names for name in JOURNEYS)
+            and record.get("old") == old_version and record.get("new") == new_version
+            and record.get("inputs") == artifacts)
 
 
 def main(argv=None) -> int:
@@ -408,25 +455,52 @@ def main(argv=None) -> int:
         print("refused: only on a throwaway machine (REFINIX_QUALIFY_DISPOSABLE=1)",
               file=sys.stderr)
         return 2
+    selected = args.journey or list(JOURNEYS)
+    try:
+        old, new = release.parse(args.old_version), release.parse(args.new_version)
+    except release.LabelError as exc:
+        parser.error(str(exc))
+    if old.channel != new.channel or old.key >= new.key or len(set(selected)) != len(selected):
+        parser.error("use distinct journeys and increasing versions on the same channel")
+    if args.report.exists() or args.report.is_symlink():
+        parser.error("choose a fresh report path to preserve earlier evidence")
+    artifacts = inputs(args.old, args.new_bundle)
     report = Report()
     # The real Ubuntu root step accepts requests only inside the caller's home.
     work = Path(tempfile.mkdtemp(prefix="refinix-journey-",
                                 dir=Path.home() if args.lane == "linux-x64" else None))
     if args.lane == "linux-x64":
         allow_refinix_prompts_for_this_runner()
-    for name in args.journey or list(JOURNEYS):
+    completed = []
+    for name in selected:
+        try:
+            unchanged = inputs(args.old, args.new_bundle) == artifacts
+        except OSError:
+            unchanged = False
+        if not unchanged:
+            report.record(f"{name}: qualification inputs unchanged", False, "bytes changed or unavailable")
+            break
         try:
             stop_everything(args.lane)
             install_old(args.lane, args.old, work)
+            installed = installed_version(args.lane)
             report.record(f"{name}: N is installed the standard way",
-                          installed_version(args.lane) == args.old_version,
-                          installed_version(args.lane))
+                          installed == args.old_version, installed)
+            if installed != args.old_version:
+                continue
             data_root = (work / f"data-{name}").resolve()
             data_root.mkdir()
             app = App(args.lane, data_root,
                       {"REFINIX_DATA_ROOT": str(data_root),
                        "REFINIX_QUALIFY_TOKEN": secrets.token_hex(24)})
             JOURNEYS[name](report, app, args)
+            if not any(c["check"] == OUTCOMES[name] for c in report.checks):
+                report.record(f"{name}: reached the recovery check", False, "no final observation")
+            else:
+                completed.append(name)
+            if inputs(args.old, args.new_bundle) != artifacts:
+                report.record(f"{name}: qualification inputs unchanged", False, "bytes changed")
+                break
         except Exception as exc:                           # noqa: BLE001
             report.record(f"{name}: ran to the end", False, f"{type(exc).__name__}: {exc}")
         finally:
@@ -439,13 +513,17 @@ def main(argv=None) -> int:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
     record = {"kind": "update-journey", "lane": args.lane, "old": args.old_version,
+              "inputs": artifacts, "journeys": completed, "complete": set(completed) == set(JOURNEYS),
               "new": args.new_version, "commit_tested": os.environ.get("GITHUB_SHA"),
               "host": {"platform": platform.platform(), "python": platform.python_version(),
                        "runner_image": "/".join(filter(None, (os.environ.get("ImageOS"),
                                                               os.environ.get("ImageVersion"))))},
               "checks": report.checks,
               "passed": bool(report.checks) and all(c["passed"] for c in report.checks)}
-    args.report.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    args.report.parent.mkdir(parents=True, exist_ok=True)
+    with args.report.open("x", encoding="utf-8") as output:
+        json.dump(record, output, indent=2)
+        output.write("\n")
     print(f"{'all passed' if record['passed'] else 'FAILED'} — {args.report}")
     return 0 if record["passed"] else 1
 

@@ -1,6 +1,6 @@
 # Remediation sequence and acceptance criteria
 
-Batch 0 is recorded at ff9408f and Batch 1 at f25cf50. The [Batch 2 review](forensic-batch-2.md) covers PR #99. [Batch 3](forensic-batch-3.md) is in the current baseline. [Batch 4 and its defensive fixes](forensic-batch-4.md#pr-103-defensive-fixes) merged in PR #103 at f5f6252. [Batch 5](forensic-batch-5.md) has local source and test changes. Native and cluster acceptance, package exercises and policy decisions remain open. ID ranges below are inclusive. Use the [matrix](forensic-matrix.md) and [new findings](forensic-findings.md) for each failure oracle. Preserve failing examples before modifying behavior. Separate commits by invariant and review them before combining release evidence.
+Batch 0 is recorded at ff9408f and Batch 1 at f25cf50. The [Batch 2 review](forensic-batch-2.md) covers PR #99. [Batch 3](forensic-batch-3.md) is in the current baseline. [Batch 4 and its defensive fixes](forensic-batch-4.md#pr-103-defensive-fixes) merged in PR #103 at f5f6252. [Batch 5](forensic-batch-5.md) merged in PR #104 at e690327. [Batch 6](forensic-batch-6.md) records the release decision and local evidence changes. Native and cluster acceptance, package exercises and policy decisions remain open. ID ranges below are inclusive. Use the [matrix](forensic-matrix.md) and [new findings](forensic-findings.md) for each failure oracle. Preserve failing examples before modifying behavior. Separate commits by invariant and review them before combining release evidence.
 
 ## 0 · Establish reliable gates
 
@@ -57,6 +57,8 @@ Depends on batch 1 terminal state and batch 2 receipt semantics. Exit on determi
 Exit after broker outage, replay, cancellation, revocation, reclaim, package quota and quiet startup tests. Obtain authorized disposable cluster evidence for admission ordering, network isolation and token rotation. Stop admission before downgrade, drain old owners and preserve unresolved attempts. Never merge coordinator stores. Cluster deployment, protocol change and pairing drills require approval. No Redis or K3s prerequisite for desktop.
 
 ## 6 · Release decision
+
+**Hold all three standalone lanes.** The [Batch 6 review](forensic-batch-6.md) records offline evidence and missing native observations. No immutable package set has been accepted. Release approval and device acceptance remain separate.
 
 **Continuation gates.** Batch 0 must also preserve canonical fixture names and bytes, isolate the development renderer cases and reap the exact test child safely. Run those cases on Windows and POSIX. Batch 2 must prove delayed Settings refreshes cannot repaint older state. Batch 3 must parse the entitlement document, verify effective signed rights on macOS and compare local setup imports against the packaging plan. Batch 5 must distinguish annotated images from attestations before trusting the optional image reader. Keep earlier artifacts for comparison and roll back each change independently. Retain failed evidence until the replacement gate passes. See [new cases](forensic-findings.md) for individual risks, dependencies and acceptance tests.
 

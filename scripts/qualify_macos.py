@@ -183,12 +183,14 @@ def qualify(report: Report, dmg: Path, zip_path: Path, identity: dict, work: Pat
         run(["/usr/bin/hdiutil", "detach", str(mount)])
 
 
-def partial_checks(earlier: dict, packages: list[dict], commit_tested: str | None) -> list[dict]:
+def partial_checks(earlier: dict, packages: list[dict], commit_tested: str | None,
+                   *, public_verification: bool = False) -> list[dict]:
     """A floor run may inherit only the first-stage observations of these exact packages."""
     lane = "macos-arm64"
     if (not isinstance(earlier, dict)
             or earlier.get("schema") != qualification_record.SCHEMA
-            or earlier.get("kind") != qualification_record.KIND
+            or earlier.get("kind") != (qualification_record.PUBLIC_VERIFICATION_KIND
+                                        if public_verification else qualification_record.KIND)
             or earlier.get("lane") != lane
             or earlier.get("commit_tested") != commit_tested
             or not isinstance(earlier.get("host"), dict)
@@ -199,11 +201,14 @@ def partial_checks(earlier: dict, packages: list[dict], commit_tested: str | Non
             or any(package not in previous for package in packages):
         raise qualification_record.QualificationError("the first-stage packages differ")
     checks = earlier.get("checks")
-    if not isinstance(checks, list) or not all(isinstance(c, dict) for c in checks):
+    if not isinstance(checks, list) or not all(
+            isinstance(c, dict) and isinstance(c.get("check"), str)
+            and "observed" in c and c.get("skipped", False) is False for c in checks):
         raise qualification_record.QualificationError("the first-stage checks are malformed")
     names = {c.get("check") for c in checks}
     required = set(qualification_record.REQUIRED[lane]) - {FLOOR_CHECK}
-    if FLOOR_CHECK in names or not required <= names or any(c.get("passed") is not True for c in checks):
+    if (len(names) != len(checks) or FLOOR_CHECK in names or not required <= names
+            or any(c.get("passed") is not True for c in checks)):
         raise qualification_record.QualificationError("the first-stage checks are incomplete or failed")
     return checks
 
@@ -232,7 +237,7 @@ def main(argv=None) -> int:
         manifests = {}
         for path in (args.dmg, args.zip):
             beside = Path(f"{path}.manifest.json")
-            manifests[path] = json.loads(beside.read_text(encoding="utf-8")) \
+            manifests[path] = qualification_record.read(beside) \
                 if beside.is_file() else None
         identity = packaged_identity(args.zip)
         if (not isinstance(identity, dict) or not identity.get("version")
@@ -243,14 +248,19 @@ def main(argv=None) -> int:
                                          or manifest.get("embedded_identity") != identity):
                 raise qualification_record.QualificationError("manifest and embedded identity differ")
         packages = [qualification_record.package_entry(p, identity=identity) for p in manifests]
-        earlier = json.loads(args.merge.read_text(encoding="utf-8")) if args.merge else {}
-        report = Report(partial_checks(earlier, packages, args.commit_tested) if args.floor else [])
+        earlier = qualification_record.read(args.merge) if args.merge else {}
+        report = Report(partial_checks(earlier, packages, args.commit_tested,
+                                       public_verification=args.expect_version is not None)
+                        if args.floor else [])
     except (OSError, ValueError, KeyError, zipfile.BadZipFile,
             qualification_record.QualificationError) as exc:
         print(f"qualification refused: {exc}", file=sys.stderr)
         return 1
     if args.expect_version is not None:
-        report.record("package is the requested public version",
+        version_check = "package is the requested public version"
+        # Recheck the requested version on the floor without duplicating its check.
+        report.checks = [c for c in report.checks if c["check"] != version_check]
+        report.record(version_check,
                       identity.get("version") == args.expect_version,
                       {"expected": args.expect_version, "observed": identity.get("version")})
     work = Path(tempfile.mkdtemp(prefix="refinix-qualify-"))
@@ -262,14 +272,18 @@ def main(argv=None) -> int:
         subprocess.run(["/usr/bin/hdiutil", "detach", str(work / "mount")],
                        capture_output=True, check=False)
         shutil.rmtree(work, ignore_errors=True)
-    if [qualification_record.package_entry(p, identity=identity) for p in manifests] != packages:
-        report.record("packages remained unchanged during qualification", False, "bytes changed")
+    try:
+        if [qualification_record.package_entry(p, identity=identity) for p in manifests] != packages:
+            report.record("packages remained unchanged during qualification", False, "bytes changed")
+    except (OSError, qualification_record.QualificationError) as exc:
+        report.record("packages remained unchanged during qualification", False, str(exc))
     hosts = {**({"first": earlier.get("host")} if earlier else {}),
              ("floor" if args.floor else "first"): host()}
     record = qualification_record.build(
         lane="macos-arm64", host=hosts,
         packages=packages,
-        checks=report.checks, commit_tested=args.commit_tested)
+        checks=report.checks, commit_tested=args.commit_tested,
+        public_verification=args.expect_version is not None)
     if not args.floor:
         # A first run alone is never the release record: the floor check is
         # required, so `passed` stays False until the floor run completes it.

@@ -119,6 +119,16 @@ def _stop(process: subprocess.Popen, grace: float = 20.0) -> int | None:
         return process.wait(10)
 
 
+def launch_context(status: dict) -> dict:
+    """Only the state visible at startup. No inference or traffic capture here."""
+    engine = status.get("engine") or {}
+    return {"runtime": {key: engine.get(key) for key in ("kind", "release")},
+            "reported_chat_profile": (status.get("bounded") or {}).get("profile_id"),
+            "effective_inference_profile": None,
+            "network": {"probe": "loopback status", "reported_bind": status.get("bind"),
+                        "external_traffic_observed": None}}
+
+
 def launch_check(program: Path, data_root: Path, *, watch=(), expect_version=None,
                  environ=None, timeout: float = 180.0, prefix=(), owner=None) -> dict:
     """One check record: {"check", "passed", "observed"}.
@@ -178,6 +188,7 @@ def launch_check(program: Path, data_root: Path, *, watch=(), expect_version=Non
             observed["reported_data_root"] = reported.get("data_root")
             observed["reported_pid"] = reported.get("pid")
             observed["version"] = (status.get("build") or {}).get("version")
+            observed.update(launch_context(status))
             if Path(reported.get("data_root") or "").resolve() != real_root:
                 problems.append(f"it used {reported.get('data_root')!r}, not the scratch "
                                 "folder")

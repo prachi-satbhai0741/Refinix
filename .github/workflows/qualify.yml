@@ -236,8 +236,9 @@ jobs:
           LANE: ${{ matrix.lane }}
         run: |
           python - <<'PY'
-          import json, os, pathlib
-          from scripts.qualification_record import REQUIRED
+          import os, pathlib
+          from scripts.qualification_record import QualificationError, REQUIRED, read
+          from scripts.qualify_update_journey import covers_run
           folder = pathlib.Path(os.environ["Q"]) / "reports"
           lane = os.environ["LANE"]
           native = {"linux-x64": "deb-n.json", "windows-x64": "windows-n.json",
@@ -250,9 +251,25 @@ jobs:
                   failed.append(name)
                   print(f"MISSING {name}")
                   continue
-              data = json.loads(path.read_text())
+              try:
+                  data = read(path)
+              except QualificationError as exc:
+                  failed.append(name)
+                  print(f"FAILED {name}: {exc}")
+                  continue
+              if not isinstance(data, dict):
+                  failed.append(name)
+                  print(f"FAILED {name}: expected a report object")
+                  continue
               checks = data.get("checks") or []
               bad = [c["check"] for c in checks if c.get("passed") is not True]
+              if name == "journey.json":
+                  ext = {"linux-x64": "deb", "macos-arm64": "zip", "windows-x64": "exe"}[lane]
+                  old = list((folder.parent / "build-901").glob(f"*.{ext}"))
+                  if len(old) != 1 or not covers_run(
+                          data, lane=lane, old=old[0], bundle=folder.parent / "bundle-N1.zip",
+                          old_version=os.environ["OLD"], new_version=os.environ["NEW"]):
+                      bad.append("complete journey evidence for this lane and package pair")
               if name == native:
                   required = set(REQUIRED[lane])
                   if lane == "macos-arm64":

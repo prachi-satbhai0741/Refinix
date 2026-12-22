@@ -1,6 +1,8 @@
 # Refinix forensic audit and continuation
 
-**[Batch 5](forensic-batch-5.md) · local changes over PR #103.** Sandbox and optional worker changes cover 25 findings. After one isolated guard retry, 2,673 of 2,748 offline tests passed and 75 skipped. Another 112 methods remain excluded. Verified test counts are unavailable, so qualification remains withheld. R36 needs real cluster evidence.
+**[Batch 6 · release decision](forensic-batch-6.md) — hold Windows, macOS and Ubuntu.** Release evidence now ties the package, source and hosted checks together. Of 2,770 offline tests, 2,695 passed and 75 skipped. There were no failures. A further 112 methods were excluded. No designated immutable candidate has native acceptance. Earlier results below are historical.
+
+**[Batch 5](forensic-batch-5.md) · original run before [PR #104 cleanup](forensic-batch-5.md#pr-104-follow-up).** Sandbox and optional worker changes cover 25 findings. After one isolated guard retry, 2,673 of 2,748 offline tests passed and 75 skipped. Another 112 methods remain excluded. Verified test counts are unavailable, so qualification remains withheld. R36 needs real cluster evidence.
 
 **[Batch 4 and PR #103](forensic-batch-4.md#pr-103-defensive-fixes) · merged 20 December 2026.** The 18 model lifecycle findings include follow-up fixes for thread startup, response cleanup, admission bounds and menu behavior. After one isolated guard retry, 2,633 of 2,708 tests passed and 75 skipped. Another 112 methods were excluded. Native runtime, transfer and WebView qualification remains open.
 

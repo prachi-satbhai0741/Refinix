@@ -1,5 +1,13 @@
 # Offline verification ledger
 
+## Batch 6 · Release decision
+
+The [clean LF ledger](forensic-batch-6.md#clean-lf-verification) covers 2,504 Python and 266 Node outcomes over PR #104. **2,770 run, 2,695 passed, 75 skipped and zero failures or errors.** Another 112 methods were excluded. Script checks were repeated after a diagnostics-only test change and counted once. The first run passed the previously timing-sensitive sandbox cancellation test and all 32 guard and wrapper simulations. The [patch identity](forensic-batch-6.md#patch-identity) includes both new test files. Windows, macOS and Ubuntu release decisions remain on hold.
+
+## Batch 5 · PR #104
+
+The [cleanup run](forensic-batch-5.md#pr-104-follow-up) had 2,749 outcomes after retries, including 2,673 passes, 75 skips and one sandbox timing failure. The same failure reproduced on the pre-merge baseline.
+
 ## Batch 5 · Sandbox and optional worker
 
 The [LF ledger, hashes and retry evidence](forensic-batch-5.md#clean-lf-verification) cover 2,482 Python and 266 Node outcomes. The integrated suite results include 2,672 passes, 75 skips and one 30-second guard timeout. That case passed in 18.339 seconds on its own. **2,748 run, 2,673 passed, 75 skipped, zero remaining failures or errors.** The 112 exclusions, deployment gates and native sandbox checks remain separate.
