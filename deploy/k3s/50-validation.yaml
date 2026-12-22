@@ -83,9 +83,16 @@ spec:
         object.metadata.namespace == 'aegisforge' &&
         object.metadata.name.startsWith('af-validate-') &&
         has(object.metadata.labels) &&
+        object.metadata.labels.size() == 2 &&
         object.metadata.labels['app'] == 'aegisforge-validation' &&
-        'aegisforge.dev/attempt' in object.metadata.labels
+        'aegisforge.dev/attempt' in object.metadata.labels &&
+        object.metadata.labels['aegisforge.dev/attempt'].matches(
+          '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$') &&
+        object.metadata.name ==
+          'af-validate-' + object.metadata.labels['aegisforge.dev/attempt'].replace('-', '')
       message: validation Job identity is not approved
+    # Job preparation may generate a selector and four template labels.
+    # Permit that exact identity alongside the builder's original shape.
     - expression: >-
         object.spec.backoffLimit == 0 &&
         object.spec.completions == 1 &&
@@ -95,11 +102,27 @@ spec:
         object.spec.ttlSecondsAfterFinished == 300 &&
         (!has(object.spec.suspend) || object.spec.suspend == false) &&
         (!has(object.spec.manualSelector) || object.spec.manualSelector == false) &&
-        !has(object.spec.selector)
+        (!has(object.spec.selector) ||
+          (has(object.metadata.uid) && object.metadata.uid != '' &&
+           has(object.spec.selector.matchLabels) &&
+           object.spec.selector.matchLabels.size() == 1 &&
+           object.spec.selector.matchLabels['batch.kubernetes.io/controller-uid'] ==
+             object.metadata.uid &&
+           (!has(object.spec.selector.matchExpressions) ||
+             object.spec.selector.matchExpressions.size() == 0)))
       message: validation Job lifecycle is not approved
     - expression: >-
         has(object.spec.template.metadata.labels) &&
-        object.spec.template.metadata.labels.size() == 2 &&
+        ((!has(object.spec.selector) &&
+          object.spec.template.metadata.labels.size() == 2) ||
+         (has(object.spec.selector) &&
+          object.spec.template.metadata.labels.size() == 6 &&
+          object.spec.template.metadata.labels['batch.kubernetes.io/controller-uid'] ==
+            object.metadata.uid &&
+          object.spec.template.metadata.labels['controller-uid'] == object.metadata.uid &&
+          object.spec.template.metadata.labels['batch.kubernetes.io/job-name'] ==
+            object.metadata.name &&
+          object.spec.template.metadata.labels['job-name'] == object.metadata.name)) &&
         object.spec.template.metadata.labels['app'] == 'aegisforge-validation' &&
         object.spec.template.metadata.labels['aegisforge.dev/attempt'] ==
           object.metadata.labels['aegisforge.dev/attempt'] &&

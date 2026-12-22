@@ -30,6 +30,8 @@ from __future__ import annotations
 
 import http.client
 import json
+import socket
+import threading
 import time
 from dataclasses import dataclass, field
 
@@ -52,10 +54,8 @@ MAX_STREAM_EVENTS = v1.MAX_EVENT_ENTRIES
 MAX_RECONNECTS = 4
 RECONNECT_DELAY = 0.5
 
-# What the executor can actually report as an ending. `interrupted` is NOT one
-# of them: it is the coordinator's own conclusion when nothing was reported, so
-# treating it as a terminal record would end the read before the first event.
-REPORTED_TERMINAL = frozenset({"completed", "failed", "cancelled"})
+# A reclaimed partial attempt can explicitly end as interrupted.
+REPORTED_TERMINAL = v1.TERMINAL_ATTEMPT_STATES
 
 
 class DispatchUnavailable(Exception):
@@ -158,6 +158,8 @@ def choose_route(*, relationship: dict | None, node: dict | None,
                      "local coordinator: the worker does not advertise "
                      + ", ".join(sorted(missing)))
     depth = node.get("queue_depth")
+    if depth is None and not require_model:
+        return Route("local", "local coordinator: worker queue depth is unknown")
     queue_note = "" if depth is None else f", queue depth {depth}"
     if not require_model:
         return Route("remote",
@@ -273,6 +275,8 @@ class WorkerClient:
         self.fingerprint = fingerprint
         self.credential = credential
         self.timeout = timeout
+        self._stream_socket = None
+        self._stream_interrupted = False
         self._context = pairing.pinned_context(certificate_pem)
 
     def _connect(self, timeout: float | None = None) -> http.client.HTTPSConnection:
@@ -414,8 +418,12 @@ class WorkerClient:
         A generator rather than a list so a long generation reaches the UI as it
         happens; the connection is closed when the caller stops iterating.
         """
-        connection = self._connect(STREAM_TIMEOUT)
+        connection = self._connect(CONNECT_TIMEOUT)
+        self._stream_socket = connection.sock
         try:
+            if self._stream_interrupted:
+                return
+            connection.sock.settimeout(STREAM_TIMEOUT)
             connection.request(
                 "GET",
                 f"/v1/jobs/{job_id}/events?attempt_id={attempt_id}&after={after}",
@@ -424,15 +432,30 @@ class WorkerClient:
             if response.status != 200:
                 raise DispatchUnavailable(
                     _refusal(response.status, response.read(v1.MAX_REQUEST_BYTES)))
-            for line in response:
+            while True:
+                line = response.readline(MAX_SSE_LINE + 1)
+                if not line:
+                    break
                 if len(line) > MAX_SSE_LINE:
                     raise DispatchUnavailable("the worker sent an oversized event")
                 if line.startswith(b"data: "):
                     yield line[6:].strip()
-        except OSError as exc:
+        except (OSError, http.client.HTTPException) as exc:
             raise DispatchUnavailable("the worker's event stream ended abruptly") from exc
         finally:
+            self._stream_socket = None
             connection.close()
+
+    def interrupt_stream(self):
+        # One client per dispatch. Wake a blocked readline on the SSE socket,
+        # never the separate connection carrying the DELETE.
+        self._stream_interrupted = True
+        sock = self._stream_socket
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
     def cancel(self, job_id: str, attempt_id: str) -> bool:
         connection = self._connect(CONNECT_TIMEOUT)
@@ -519,6 +542,53 @@ def consume(client: WorkerClient, envelope: v1.JobEnvelope, *, on_event=None,
     already seen, so no output is delivered twice; `seen` guards the overlap a
     replay can still produce.
     """
+    if should_cancel is None:
+        return _read_stream(client, envelope, on_event, None, after, reconnects)
+
+    finished = threading.Event()
+    requested = threading.Event()
+    accepted = False
+
+    def signal():
+        nonlocal accepted
+        requested.set()
+        try:
+            accepted = client.cancel(envelope.job_id, envelope.attempt_id)
+        except (DispatchUnavailable, pairing.PairingError, OSError, http.client.HTTPException):
+            pass
+        finally:
+            if isinstance(client, WorkerClient):
+                client.interrupt_stream()
+
+    def watch():
+        while not finished.wait(0.05):
+            if should_cancel():
+                signal()
+                return
+
+    # A quiet peer can block the reader for the whole generation. Keep the
+    # control request independent and join it before interpreting the result.
+    watcher = threading.Thread(target=watch, name="worker-cancel", daemon=True)
+    watcher.start()
+    try:
+        outcome = _read_stream(client, envelope, on_event,
+                               lambda: requested.is_set() or should_cancel(), after, reconnects)
+    finally:
+        finished.set()
+        watcher.join()
+    if outcome.state in {"interrupted", "cancelled"}:
+        if not requested.is_set() and should_cancel():
+            signal()
+        if requested.is_set():
+            detail = ("worker accepted the cancellation request"
+                      if accepted else "worker acknowledgement unconfirmed")
+            outcome.state = "cancelled"
+            outcome.failure = {"code": "cancelled_by_user", "retryable": True,
+                               "message": f"Cancelled locally; {detail}. Remote stop not observed."}
+    return outcome
+
+
+def _read_stream(client, envelope, on_event, should_cancel, after, reconnects):
     outcome = StreamOutcome()
     # Start from "queued", not the dataclass default of "interrupted": the
     # default is the *conclusion* drawn when nothing was reported, and using it
@@ -529,6 +599,8 @@ def consume(client: WorkerClient, envelope: v1.JobEnvelope, *, on_event=None,
     attempts_left = max(1, reconnects)
 
     while attempts_left:
+        if should_cancel is not None and should_cancel():
+            break
         attempts_left -= 1
         try:
             for raw in client.stream(envelope.job_id, envelope.attempt_id,
@@ -557,12 +629,16 @@ def consume(client: WorkerClient, envelope: v1.JobEnvelope, *, on_event=None,
                     outcome.state = event.data.current
                 if on_event is not None:
                     on_event(event)
+                if outcome.state in REPORTED_TERMINAL:
+                    break
                 if len(seen) >= MAX_STREAM_EVENTS:
                     attempts_left = 0
                     break
         except pairing.IdentityMismatch:
             raise
         except DispatchUnavailable:
+            if should_cancel is not None and should_cancel():
+                break
             if attempts_left and outcome.state not in REPORTED_TERMINAL:
                 time.sleep(RECONNECT_DELAY)
                 continue
@@ -594,6 +670,10 @@ def consume(client: WorkerClient, envelope: v1.JobEnvelope, *, on_event=None,
     elif outcome.state == "failed":
         outcome.failure = {"code": "validation_failed",
                            "message": "the worker reported a failed attempt",
+                           "retryable": True}
+    elif outcome.state == "interrupted":
+        outcome.failure = {"code": "worker_lost",
+                           "message": "the worker reported an interrupted attempt",
                            "retryable": True}
     else:
         outcome.state = "interrupted"

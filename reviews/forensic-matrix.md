@@ -1,6 +1,8 @@
 # Revalidation matrix at cc5de37
 
-[Batch 4](forensic-batch-4.md) covers R17, R34–35, R39, R45–47, R58, R60, R63, R66, R71, R73, R80–81, R85 and NM01–02. Native qualification remains open.
+[Batch 5](forensic-batch-5.md) covers R07–11, R24–26, R36–38, R40, R50–55, R61–62, R67, R78, NW01–02 and NC06. The historical matrix retains its original dispositions. R36 awaits cluster evidence.
+
+[Batch 4](forensic-batch-4.md) covers R17, R34–35, R39, R45–47, R58, R60, R63, R66, R71, R73, R80–81, R85 and NM01–02. [PR #103](forensic-batch-4.md#pr-103-defensive-fixes) adds defensive checks for NM02, R81, R17, R58, R45 and R60. Native qualification remains open.
 
 [Batch 3](forensic-batch-3.md) covers package identity and recovery. R14 and R75 remain deferred while packaged pairing is disabled. The matrix below records the original assessment.
 

@@ -13,6 +13,7 @@ worker are device gates and are reported as such.
 
 from __future__ import annotations
 
+import threading
 import json
 import pathlib
 import tempfile
@@ -225,6 +226,14 @@ class TestRouting(unittest.TestCase):
             node=over.pop("node", node_record()),
             required=over.pop("required", ["text.generate"]),
             model_id=over.pop("model_id", "qwen3.5:4b-q4_K_M"), **over)
+
+    def test_model_free_validation_needs_explicit_observed_capacity(self):
+        record = node_record(models=[], capabilities=["code.validate"])
+        for depth, expected in ((0, True), (None, False)):
+            route = self.route(node={**record, "queue_depth": depth},
+                               required=["code.validate"], require_model=False)
+            self.assertEqual(route.remote, expected)
+        self.assertFalse(self.route(node=record).remote)
 
     def test_a_healthy_paired_worker_is_used(self):
         route = self.route()
@@ -474,6 +483,65 @@ class TestStreamConsumption(unittest.TestCase):
         self.assertEqual(outcome.state, "interrupted")
         self.assertEqual(outcome.failure["code"], "worker_lost")
 
+    def test_quiet_stream_cancel_sends_one_delete_before_eof(self):
+        env = envelope()
+        cancel, sent = threading.Event(), threading.Event()
+
+        class Quiet(FakeWorker):
+            def stream(self, *args, **kwargs):
+                cancel.set()
+                if not sent.wait(2):
+                    raise AssertionError("DELETE never arrived during silent stream")
+                yield from ()
+
+            def cancel(self, *args):
+                sent.set()
+                return super().cancel(*args)
+
+        worker = Quiet([])
+        outcome = dispatch.consume(worker, env, should_cancel=cancel.is_set)
+        self.assertEqual(worker.cancelled, [(env.job_id, env.attempt_id)])
+        self.assertEqual(outcome.state, "cancelled")
+        self.assertIn("accepted", outcome.failure["message"])
+
+    def test_lost_cancel_acknowledgement_is_explicit(self):
+        worker = FakeWorker([])
+        worker.cancel = lambda *args: False
+        outcome = dispatch.consume(worker, envelope(), should_cancel=lambda: True)
+        self.assertIn("unconfirmed", outcome.failure["message"])
+
+    def test_interrupt_during_connect_does_not_wait_for_headers(self):
+        connection = FakeHttpConnection(
+            status=200, raise_in_request=AssertionError("unexpected SSE request"))
+        client = client_with(connection)
+
+        def connect(timeout):
+            self.assertEqual(timeout, dispatch.CONNECT_TIMEOUT)
+            client.interrupt_stream()
+            return connection
+
+        client._connect = connect
+        self.assertEqual(list(client.stream("job", "attempt")), [])
+        self.assertTrue(connection.closed)
+
+    def test_sse_read_is_bounded_before_line_allocation(self):
+        import io
+        connection = FakeHttpConnection(status=200)
+        class Reader(io.BytesIO):
+            status = 200
+            def readline(self, size=-1):
+                if size != dispatch.MAX_SSE_LINE + 1:
+                    raise AssertionError("unbounded read")
+                return super().readline(size)
+        response = Reader(b"data: " + b"x" * (dispatch.MAX_SSE_LINE - 8) + b"\r\n"
+                          + b"z" * (dispatch.MAX_SSE_LINE * 2))
+        connection.getresponse = lambda: response
+        stream = client_with(connection).stream("job", "attempt")
+        self.assertEqual(len(next(stream)), dispatch.MAX_SSE_LINE - 8)
+        with self.assertRaises(dispatch.DispatchUnavailable):
+            next(stream)
+        self.assertEqual(response.tell(), dispatch.MAX_SSE_LINE * 2 + 1)
+
     def test_cancellation_reaches_the_worker(self):
         env = envelope()
         worker = FakeWorker(self.frames(env))
@@ -537,6 +605,9 @@ class FakeHttpConnection:
 
 
 class FakePeerSocket:
+    def settimeout(self, timeout):
+        self.timeout = timeout
+
     def getpeercert(self, binary_form=False):
         return b"the-real-worker-certificate"
 
@@ -552,14 +623,26 @@ class FakeResponse:
 
 def client_with(connection) -> dispatch.WorkerClient:
     """A WorkerClient whose transport is the fake, with the pin satisfied."""
-    client = dispatch.WorkerClient.__new__(dispatch.WorkerClient)
-    client.address, client.port = "192.168.1.20", 30443
-    client.fingerprint = pairing.fingerprint_of(b"the-real-worker-certificate")
-    client.credential = "credential"
-    client.timeout = 1.0
-    client._context = None
+    with patch.object(pairing, "pinned_context", return_value=None):
+        client = dispatch.WorkerClient(
+            address="192.168.1.20", port=30443,
+            fingerprint=pairing.fingerprint_of(b"the-real-worker-certificate"),
+            certificate_pem="", credential="credential", timeout=1.0)
     client._connect = lambda timeout=None: connection
     return client
+
+
+class TestCancelResponse(unittest.TestCase):
+    def test_accepted_cancellation_reads_bounded_body_and_closes_connection(self):
+        for status, payload in ((202, b'{"accepted": true}'), (204, b"")):
+            with self.subTest(status=status):
+                connection = FakeHttpConnection(status=status, payload=payload)
+                response = connection.getresponse()
+                with patch.object(connection, "getresponse", return_value=response), \
+                        patch.object(response, "read", wraps=response.read) as read:
+                    self.assertTrue(client_with(connection).cancel("job", "attempt"))
+                read.assert_called_once_with(4096)
+                self.assertTrue(connection.closed)
 
 
 class TestSubmitAmbiguity(unittest.TestCase):
@@ -975,6 +1058,43 @@ class TestAmbiguityNeverRunsLocally(unittest.TestCase):
         return [dict(row) for row in self.coordinator.conn.execute(
             "SELECT state, relationship_id, error_json FROM attempts"
             " WHERE job_id=? ORDER BY created_at", (self.job,))]
+
+    def test_refusal_after_cancel_does_not_start_local_work(self):
+        self.coordinator.request_cancel(self.job)
+        handled, *_ = self.drive(dispatch.DispatchUnavailable("refused"))
+        self.assertTrue(handled)
+        self.assertEqual([row["state"] for row in self.attempts()], ["cancelled"])
+        row = self.coordinator.conn.execute(
+            "SELECT metrics_json FROM attempts WHERE attempt_id=?", (self.attempt,)).fetchone()
+        self.assertTrue(json.loads(row["metrics_json"])["cancel_requested"])
+
+    def test_revocation_during_stream_fences_late_output_and_completion(self):
+        coordinator = self.coordinator
+        class Client(FakeWorker):
+            def submit(client, env, key):
+                client.env = env
+
+            def stream(client, *args, **kwargs):
+                for sequence, text in enumerate(("before", "after"), 1):
+                    if sequence == 2:
+                        db.revoke_relationship(coordinator.conn, self.relationship,
+                                               coordinator.workspace_id)
+                        db.fence_relationship_attempts(coordinator.conn, self.relationship,
+                                                       coordinator.node_id)
+                    yield worker_event(client.env, sequence, {"kind": "output.delta", "text": text})
+                yield worker_event(client.env, 3, {"kind": "attempt.state",
+                                                    "previous": "validating", "current": "completed"})
+
+        coordinator.worker_client = lambda relationship: Client([])
+        coordinator._run_remote(self.job, self.chat, self.attempt, self.route,
+                                text="say something", messages=self.messages, inference=self.inference)
+        row = coordinator.conn.execute("SELECT state, output_text FROM attempts WHERE attempt_id=?",
+                                       (self.attempt,)).fetchone()
+        self.assertEqual(tuple(row), ("interrupted", "before"))
+        self.assertFalse(coordinator.conn.execute(
+            "SELECT 1 FROM events WHERE job_id=? AND data_json LIKE '%after%'", (self.job,)).fetchone())
+        self.assertFalse(coordinator.conn.execute(
+            "SELECT 1 FROM messages WHERE job_id=? AND role='assistant'", (self.job,)).fetchone())
 
     def test_receipt_unknown_does_not_open_a_local_attempt(self):
         handled, *_ = self.drive(dispatch.ReceiptUnknown("no answer"))

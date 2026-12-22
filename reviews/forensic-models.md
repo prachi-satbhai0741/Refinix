@@ -1,6 +1,6 @@
 # Model lifecycle and execution evidence
 
-[Batch 4](forensic-batch-4.md) records local fixes and offline results for these 15 historical findings, NM01 and NM02. The report also covers R60 from the worker chapter. The original observations and reproductions below describe the baseline.
+[Batch 4](forensic-batch-4.md) records merged fixes and offline results for these 15 historical findings, NM01 and NM02. [PR #103](forensic-batch-4.md#pr-103-defensive-fixes) adds startup failure recovery, response release before backoff, context declaration checks and menu fixes including R60 from the worker chapter. The observations and reproductions below describe the baseline.
 
 Scope at cc5de37. Paths without directories are in `backend/coordinator/`. UI means `frontend/app/app.js`. These 15 historical findings are in both review records. All affect standalone Windows, macOS and Ubuntu unless marked tooling or website. Confidence is high for code ordering, medium for user frequency and native effects. P1 blocks my recommendation, P2 needs a fix or explicit scoped risk acceptance, P3 can follow. This is engineering triage, independent of contractual publication gates.
 

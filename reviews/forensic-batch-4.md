@@ -1,10 +1,42 @@
 # Batch 4 · Model operations
 
-19 December 2026 · Windows · `sahil` · base `1180be445276f2693b6d017d9171a7f1c4a7699a`
+Windows · `sahil` · PR #103 merged 20 December 2026 at `f5f6252`
 
-The [forensic plan](forensic-plan.md#4--give-model-operations-a-single-owner) groups 16 retained findings and two new findings. The changes are local and uncommitted. The [model chapter](forensic-models.md) preserves the original evidence. R60 comes from the [worker chapter](forensic-workers.md) and affects standalone use.
+The [forensic plan](forensic-plan.md#4--give-model-operations-a-single-owner) groups 16 retained findings and two new findings. The [model chapter](forensic-models.md) preserves the original evidence. R60 comes from the [worker chapter](forensic-workers.md) and affects standalone use.
 
-## Changes and regression evidence
+## PR 103 defensive fixes
+
+The original Batch 4 changes landed in `04e1387`. The follow-up at `bbe5721` added four Python tests and one Node test across seven changed source and test files. The merge has the same tree as `bbe5721`.
+
+| Finding | Defensive change | Regression evidence |
+|---|---|---|
+| NM02 | [provisioning.py](../backend/coordinator/provisioning.py#L533) publishes the thread under lock only after startup succeeds. A failed launch records a terminal failure and allows the next queued operation to start. | [Two queue tests](../backend/coordinator/test_provisioning_transfer.py#L177) inject a first-start `RuntimeError` and a queued `OSError`. They check that waiting is safe, the same model can retry and a later successor completes. |
+| R81 | [provisioning.py](../backend/coordinator/provisioning.py#L656) closes and releases retryable HTTP responses before waiting, then clears the reference to prevent duplicate cleanup. | [Backoff ordering](../backend/coordinator/test_provisioning_transfer.py#L14) checks close, release and wait in order for 502, 503 and 504. |
+| R17, R58 | [admission.py](../backend/coordinator/admission.py#L79) accepts only positive, non-boolean integer declarations. Invalid declarations use estimated bounds. [Candidate creation](../backend/coordinator/admission.py#L113) rejects a zero-token output allowance. | [Context tests](../backend/coordinator/test_model_runtime.py#L199) cover negative, zero, boolean, float, string and one-token declarations in Chat, Code, Documents and OCR, with and without a larger requested window. |
+| R45 | [app.js](../frontend/app/app.js#L3648) finds expanded details by class before falling back to the second child for the synthetic DOM. | The existing [model-card suite](../frontend/app/test-models-card.cjs) passed. |
+| R60 | [app.js](../frontend/app/app.js#L818) clamps both horizontal margins and rounds down at fractional widths. [refinix.css](../frontend/app/refinix.css#L715) caps the menu width at the viewport minus 16 pixels. | [Composer checks](../frontend/app/test-composer.cjs#L612) cover the CSS rule and a 240 → 180 → 150 pixel resize with fractional measurements. The PR prompt labelled this R73. The audit retains R60 for the menu and R73 for setup guidance. |
+
+## PR 103 clean LF verification
+
+The fresh clone used `core.autocrlf=false` and `core.eol=lf` at `04e1387ede3c0959ba6ab9c225b1b6645b157633`. All 419 tracked files matched Git before applying the patch. After testing, Git reported 376 LF files, eight without line endings and 35 binary files. No files had CRLF or mixed endings, and none were untracked. The seven changed paths matched the normalized working files. Both trees passed `git diff --check`.
+
+**Clean-LF Git diff SHA-256** — `98e9112f5355f4643a4000e805364c28a8ea3827ef6d4e065e1270488bb26183`. The raw bytes of `git diff 04e1387 bbe5721` reproduce this digest. It covers the defensive patch alone.
+
+| Offline selection | Run | Passed | Skipped | Remaining failures or errors |
+|---|---:|---:|---:|---:|
+| Python | 2,442 | 2,367 | 75 | 0 |
+| Node | 266 | 266 | 0 | 0 |
+| **Total after retry** | **2,708** | **2,633** | **75** | **0** |
+
+The parallel run recorded 2,632 passes, 75 skips and one error. Of 32 guard simulations, 31 passed and `TestClusterGuard.test_apply_twice_does_not_stack_rules` timed out on its second simulated apply. The isolated retry passed in **17.426 seconds** with the same 30-second timeout and fake firewall commands. The table counts that test once. The focused runs passed all 157 Python and 123 Node tests and are outside the totals.
+
+The [original selection](#clean-lf-verification) and 112 additional exclusions remained unchanged. Native acceptance is still pending.
+
+## Original Batch 4 run
+
+19 December 2026 · base `1180be445276f2693b6d017d9171a7f1c4a7699a` · results below predate the defensive patch.
+
+### Changes and regression evidence
 
 | Findings | Implementation | Offline evidence |
 |---|---|---|
@@ -16,7 +48,7 @@ The [forensic plan](forensic-plan.md#4--give-model-operations-a-single-owner) gr
 | R17, R58 | Cap candidate windows at the declaration and reserve at most half for output. Preserve structured decoder minimums and measured profiles. Expose limited Documents separately from structured eligibility. | Tested 1,024, 2,048, 3,072 and absent declarations, including enlarged requests. The chooser and reasoning switch accept a limited pin. A pinned DOCX read made one plain-text call and had no structured profile. OCR remained unavailable. |
 | R45, R60, R73 | Preserve expanded rows and focus during polling. Bound the model menu to the viewport and reposition on resize. Update exported setup guidance. | Synthetic UI tests covered refreshed model details, 80 choices, resize and focus return. The site export used the real pages with synthetic assets and release metadata. |
 
-## Clean LF verification
+### Clean LF verification
 
 A local clone used `core.autocrlf=false` and `core.eol=lf`. Before applying edits, status was clean and all 416 tracked files matched their Git blobs. After testing, 373 tracked files were LF and none were CRLF or mixed. The only untracked files in the clone were the two new test modules. All 21 source and test paths matched the working tree after LF normalization. The tracked binary diffs also matched. Audit files are outside this comparison.
 

@@ -65,11 +65,10 @@ class Kube:
                  timeout: float = REQUEST_TIMEOUT):
         self.host, self.port, self.timeout = host, int(port), timeout
         self._root = root
-        self._token = self._read(f"{root}/token")
         self.namespace = (namespace or self._read(f"{root}/namespace")
                           or "aegisforge").strip()
         ca_path = f"{root}/ca.crt"
-        if not self._token:
+        if not self._read(f"{root}/token"):
             raise KubeUnavailable(
                 "no ServiceAccount token is mounted; the Kubernetes API is "
                 "unreachable from here")
@@ -102,7 +101,10 @@ class Kube:
     def _call(self, method: str, path: str, body: dict | None = None,
               *, limit: int = MAX_RESPONSE_BYTES, raw: bool = False):
         payload = json.dumps(body).encode("utf-8") if body is not None else None
-        headers = {"Authorization": f"Bearer {self._token}",
+        token = self._read(f"{self._root}/token")
+        if not token:
+            raise KubeUnavailable("the mounted ServiceAccount token is missing or empty")
+        headers = {"Authorization": f"Bearer {token}",
                    "Accept": "application/json"}
         if payload is not None:
             headers["Content-Type"] = "application/json"

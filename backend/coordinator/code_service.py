@@ -1005,11 +1005,15 @@ class CodeService:
                 "code": "unavailable", "message": str(exc)[:256], "retryable": True})
             raise CodeError("worker", str(exc), 503) from exc
 
-        db.set_attempt_state(self.conn, attempt_id, "running")
+        with db.LOCK:
+            if not db.remote_attempt_open(self.conn, job_id, attempt_id):
+                raise CodeError("worker", "The pairing was revoked during dispatch.", 409)
+            db.set_attempt_state(self.conn, attempt_id, "running")
         try:
             outcome = dispatch.consume(
                 client, envelope,
-                should_cancel=lambda: cancel.is_set() or self.c.stopping.is_set())
+                should_cancel=lambda: cancel.is_set() or self.c.stopping.is_set()
+                or not db.remote_attempt_open(self.conn, job_id, attempt_id))
         except pairing.IdentityMismatch as exc:
             # Deliberately NOT flattened into "unavailable". A changed worker
             # identity mid-stream is the event pinning exists to surface, and
@@ -1018,43 +1022,48 @@ class CodeService:
                 "code": "permission_denied", "message": str(exc)[:256],
                 "retryable": False})
             raise CodeError("identity", str(exc), 409) from exc
-        for event in outcome.events:
-            db.append_event(self.conn, job_id=job_id, attempt_id=attempt_id,
-                            node_id=route.node_id, data=event.data.model_dump())
-        if outcome.text:
-            db.append_output(self.conn, attempt_id, outcome.text)
-        if outcome.state != "completed":
-            db.set_attempt_state(self.conn, attempt_id, outcome.state,
-                                 error=outcome.failure)
-            raise CodeError("worker",
-                            (outcome.failure or {}).get("message",
-                                                        "the worker did not finish"),
-                            409)
-        if inference is not None:
-            profile = v1.ExecutionProfile.model_validate(route.profile)
-            observed = outcome.metrics or {}
-            if (observed.get("requested_profile_id") != inference.profile_id
-                    or observed.get("actual_profile_id") != profile.profile_id
-                    or observed.get("context_window") != inference.context_window_tokens
-                    or observed.get("output_token_limit")
-                    != inference.output_allowance_tokens
-                    or observed.get("reasoning") != inference.reasoning
-                    or observed.get("decoder") != inference.decoder):
-                db.set_attempt_state(self.conn, attempt_id, "failed", error={
-                    "code": "incompatible_profile",
-                    "message": "the worker did not prove the requested inference semantics",
-                    "retryable": True})
-                raise CodeError(
-                    "incompatible_profile",
-                    "The worker did not prove the requested inference semantics.", 409)
-            observed["route"] = "remote"
-            db.set_attempt_metrics(self.conn, attempt_id, observed)
-            db.set_attempt_actual_profile(
-                self.conn, attempt_id, profile.model_dump())
-        db.set_attempt_state(self.conn, attempt_id, "validating")
-        db.set_attempt_state(self.conn, attempt_id, "completed")
-        return {"attempt_id": attempt_id, "step_id": step, "text": outcome.text,
-                "node_id": route.node_id, "package": built}
+        with db.LOCK:
+            if not db.remote_attempt_open(self.conn, job_id, attempt_id):
+                raise CodeError("worker", "This worker attempt is no longer active.", 409)
+            for event in outcome.events:
+                db.append_event(self.conn, job_id=job_id, attempt_id=attempt_id,
+                                node_id=route.node_id, data=event.data.model_dump())
+            if outcome.text:
+                db.append_output(self.conn, attempt_id, outcome.text)
+            if outcome.state != "completed":
+                db.set_attempt_state(self.conn, attempt_id, outcome.state,
+                                     error=outcome.failure)
+                code = "cancelled" if outcome.state == "cancelled" else "worker"
+                self._fail_code_job(job_id, None, code, "The worker did not finish.")
+                raise CodeError(code,
+                                (outcome.failure or {}).get("message",
+                                                            "the worker did not finish"),
+                                409)
+            if inference is not None:
+                profile = v1.ExecutionProfile.model_validate(route.profile)
+                observed = outcome.metrics or {}
+                if (observed.get("requested_profile_id") != inference.profile_id
+                        or observed.get("actual_profile_id") != profile.profile_id
+                        or observed.get("context_window") != inference.context_window_tokens
+                        or observed.get("output_token_limit")
+                        != inference.output_allowance_tokens
+                        or observed.get("reasoning") != inference.reasoning
+                        or observed.get("decoder") != inference.decoder):
+                    db.set_attempt_state(self.conn, attempt_id, "failed", error={
+                        "code": "incompatible_profile",
+                        "message": "the worker did not prove the requested inference semantics",
+                        "retryable": True})
+                    raise CodeError(
+                        "incompatible_profile",
+                        "The worker did not prove the requested inference semantics.", 409)
+                observed["route"] = "remote"
+                db.set_attempt_metrics(self.conn, attempt_id, observed)
+                db.set_attempt_actual_profile(
+                    self.conn, attempt_id, profile.model_dump())
+            db.set_attempt_state(self.conn, attempt_id, "validating")
+            db.set_attempt_state(self.conn, attempt_id, "completed")
+            return {"attempt_id": attempt_id, "step_id": step, "text": outcome.text,
+                    "node_id": route.node_id, "package": built}
 
     def validate(self, repo_id: str, proposal_id: str,
                  conversation_id: str | None = None) -> dict:
@@ -1148,11 +1157,20 @@ class CodeService:
         if not isinstance(result, dict):
             raise CodeError("bad_result", "The sandbox returned an unreadable result.",
                             502)
+        # v1 transports command output, not independent test-count evidence.
+        # Never let a peer's own count, or a legacy pass, authorize a write.
+        inner = result.get("result")
+        if inner is not None and not isinstance(inner, dict):
+            raise CodeError("bad_result", "The sandbox returned an unreadable result.", 502)
+        result["passed"] = False
+        if inner is not None:
+            result["result"] = {**inner, "passed": False, "tests_run": None}
         record = db.record_validation(
             self.conn, workspace_id=self.workspace_id, proposal_id=proposal_id,
             job_id=job_id, attempt_id=step["attempt_id"], node_id=step["node_id"],
             result=result, patch_sha256=proposal["digest"],
-            detail=None if result.get("observed") else result.get("error"))
+            detail=("Worker test count unverified." if result.get("observed")
+                    else result.get("error")))
         db.record_audit(self.conn, workspace_id=self.workspace_id, repo_id=repo_id,
                         action="sandbox.validate",
                         outcome="applied" if record["passed"] else "failed",
@@ -1186,7 +1204,7 @@ class CodeService:
                 "command": list(VALIDATION_COMMAND), "profile": sandbox_local.PROFILE,
                 "profile_version": sandbox_local.PROFILE_VERSION}
 
-    def _changed_inputs(self, proposal: dict) -> list[str]:
+    def _changed_inputs(self, proposal: dict, *, recovering=False) -> list[str]:
         """Selected files whose bytes on disk are no longer what was validated.
 
         The sandbox ran on every selected file as it was then: the edited ones
@@ -1198,6 +1216,7 @@ class CodeService:
         contents = db.proposal_edit_contents(self.conn, proposal["proposal_id"])
         selected = proposal["selection"] or [
             {"path": edit["path"], "sha256": edit["base_sha256"]} for edit in contents]
+        edits = {edit["path"]: edit for edit in contents}
         changed = []
         for item in selected:
             try:
@@ -1205,9 +1224,32 @@ class CodeService:
             except repo.RepositoryError:
                 changed.append(f"{item['path']} (missing or not an ordinary file)")
                 continue
+            edit = edits.get(item["path"])
+            if edit and (recovering or edit["state"] == "applied"):
+                if identity.sha256 == edit["after_sha256"]:
+                    continue
             if identity.sha256 != item["sha256"]:
                 changed.append(item["path"])
         return changed
+
+    def _distributed_validation_matches(self, proposal: dict, validation: dict | None) -> bool:
+        evidence = (validation or {}).get("pod")
+        return (isinstance(evidence, dict) and validation["observed"] and validation["passed"]
+                and validation["patch_sha256"] == proposal["digest"]
+                and evidence.get("test_count_verified") is True
+                and evidence.get("inputs_sha256") == self._local_binding(proposal)["inputs_sha256"])
+
+    def _require_distributed_inputs(self, proposal: dict, *, recovering=False) -> None:
+        validation = db.latest_validation(self.conn, proposal["proposal_id"], self.workspace_id)
+        if not self._distributed_validation_matches(proposal, validation):
+            raise CodeError("validation_required",
+                            "Run sandbox validation and get a current passing result "
+                            "with an independently verified test count before applying.", 409)
+        changed = self._changed_inputs(proposal, recovering=recovering)
+        if changed:
+            raise CodeError("validation_stale",
+                            "Validated inputs changed. Review and validate again before writing "
+                            f"({', '.join(changed)}).", 409)
 
     def _local_validation_matches(self, proposal: dict, validation: dict | None) -> bool:
         if not validation or validation.get("node_id") != LOCAL_SANDBOX_NODE:
@@ -1215,6 +1257,7 @@ class CodeService:
         binding, pod = self._local_binding(proposal), validation.get("pod") or {}
         return (validation["observed"] and validation["passed"]
                 and validation["patch_sha256"] == binding["patch_sha256"]
+                and pod.get("test_count_verified") is True
                 and pod.get("inputs_sha256") == binding["inputs_sha256"]
                 and pod.get("command") == binding["command"]
                 and pod.get("profile") == binding["profile"]
@@ -1340,6 +1383,7 @@ class CodeService:
                           "landlock_abi": report.get("landlock_abi"),
                           "storage": report.get("storage"),
                           "inputs_sha256": report.get("inputs_sha256"),
+                          "test_count_verified": report.get("test_count_verified") is True,
                           "command": binding["command"]},
                   "result": {"command": report.get("command"), "passed": ok,
                              "exit_status": report.get("exit_status"),
@@ -1350,7 +1394,7 @@ class CodeService:
         detail = None if ok else (report.get("error") or (
             f"{report.get('refused')} check failed" if report.get("refused")
             else f"exit status {report.get('exit_status')}, "
-                 f"{report.get('tests_run') or 0} test(s) ran"))
+                 "test count unverified"))
         db.set_job_state(self.conn, job_id, "validating" if observed else "failed")
         if observed:
             db.set_job_state(self.conn, job_id, "completed")
@@ -1524,13 +1568,7 @@ class CodeService:
         # this existed can become locally applicable by omission.
         target = stored_target(proposal)
         if target == TARGET_DISTRIBUTED:
-            validation = db.latest_validation(self.conn, proposal_id, self.workspace_id)
-            if not validation or not validation["observed"] or not validation["passed"] \
-                    or validation["patch_sha256"] != proposal["digest"]:
-                raise CodeError(
-                    "validation_required",
-                    "Run sandbox validation and get a current passing result before applying.",
-                    409)
+            self._require_distributed_inputs(proposal)
         else:
             # Local mode. A sandbox result counts only when this computer's own
             # sandbox produced it for exactly this proposal; none is invented.
@@ -1560,6 +1598,8 @@ class CodeService:
         claimed: list[dict] = []
 
         def claim_write(given: str) -> dict:
+            if target == TARGET_DISTRIBUTED:
+                self._require_distributed_inputs(proposal)
             record = db.claim_approval_for_write(
                 self.conn, given, self.workspace_id,
                 action=policy.ACTION_WRITE, action_sha256=proposal["digest"],
@@ -1812,6 +1852,15 @@ class CodeService:
         proposal = db.get_proposal(self.conn, proposal_id, self.workspace_id)
         conversation_id = self._proposal_conversation(proposal) if proposal else None
 
+        if proposal is None:
+            raise CodeError("unknown_proposal", "The reviewed proposal is missing.", 409)
+        if stored_target(proposal) == TARGET_DISTRIBUTED:
+            try:
+                self._require_distributed_inputs(proposal, recovering=True)
+            except CodeError as exc:
+                db.finish_write(self.conn, operation_id, "failed", str(exc), update_proposal=False)
+                raise
+
         # The backup happens HERE rather than in `apply`, because this is the
         # single place that writes. `resume_writes` reaches this method
         # directly after a restart, and an operation recovered that way must
@@ -2039,6 +2088,11 @@ class CodeService:
         if local_proposal and validation:
             validation = {**validation, "matches": self._local_validation_matches(
                 proposal, validation)}
+        elif validation and validation["passed"] and not self._distributed_validation_matches(
+                proposal, validation):
+            # Keep the original audit row while withholding legacy, unbound passes.
+            validation = {**validation, "passed": False, "tests_run": None,
+                          "detail": "Worker validation evidence is unverified."}
         attempt_row = None
         if proposal and proposal.get("attempt_id"):
             attempt_row = self.conn.execute(

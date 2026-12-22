@@ -317,11 +317,51 @@ class TestStore(unittest.TestCase):
         directory = Path(self.tmp.name) / self.relationship / self.workspace / stale
         old = 1_000_000.0
         os.utime(directory, (old, old))
-        removed = self.store.purge_expired(older_than=60)
+        removed = self.store.purge_expired(older_than=60, is_active=lambda *_: False)
         self.assertIn(stale, removed)
         self.assertIsNotNone(self.store.manifest(
             relationship_id=self.relationship, workspace_id=self.workspace,
             attempt_id=self.attempt))
+
+    def test_quota_concurrent_stores_replay_and_active_expiry(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest.mock import patch
+        second = packages.PackageStore(self.tmp.name)
+        selection = packages.validate(body([entry("a.py")]))
+        attempts = [self.attempt, str(uuid.uuid4())]
+
+        def put(store, attempt):
+            try:
+                return store.store(relationship_id=self.relationship,
+                                   workspace_id=self.workspace, attempt_id=attempt,
+                                   validated=selection)
+            except packages.PackageError as exc:
+                self.assertEqual(exc.status, 429)
+                return None
+
+        with patch.object(packages, "MAX_STAGED_PACKAGES", 1):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futures = [pool.submit(put, store, attempt)
+                           for store, attempt in zip((self.store, second), attempts)]
+                results = [future.result() for future in futures]
+            self.assertEqual(sum(result is not None for result in results), 1)
+            winner = next(item["attempt_id"] for item in results if item is not None)
+            other = next(attempt for attempt in attempts if attempt != winner)
+            self.assertTrue(put(second, winner)["replayed"])
+            self.assertEqual(second.purge_expired(older_than=0,
+                                                  is_active=lambda *_: True), [])
+            self.assertEqual(second.purge_expired(older_than=0,
+                                                  is_active=lambda *_: False), [winner])
+            self.assertIsNotNone(put(second, other))
+
+    def test_failed_publication_does_not_charge_quota(self):
+        from unittest.mock import patch
+        with patch.object(packages, "MAX_STAGED_PACKAGES", 1):
+            with patch.object(self.store, "_write_tree", side_effect=OSError):
+                with self.assertRaises(packages.PackageError):
+                    self.put([entry("a.py")])
+            self.store = packages.PackageStore(self.tmp.name)
+            self.assertIsNotNone(self.put([entry("b.py")])[0])
 
     def test_identifiers_must_be_uuid4_before_they_become_a_directory(self):
         validated = packages.validate(body([entry("a.py")]))

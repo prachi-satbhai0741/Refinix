@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import uuid
 from pathlib import Path
 
@@ -163,6 +164,27 @@ class TestJobManifest(unittest.TestCase):
 # The runner
 # --------------------------------------------------------------------------
 
+class TestUntrustedTestSummary(unittest.TestCase):
+    def test_conflicting_child_summaries_never_attest_test_count(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(validate, "load_plan", return_value={
+                    "command": ["python3", "-m", "unittest"], "minimum_tests": 1}), \
+                    patch.object(validate, "prepare", return_value=[]), \
+                    patch.object(validate, "_limits", return_value=None):
+                for status in (0, 1):
+                    with self.subTest(status=status):
+                        result = validate.run(
+                            Path(folder), Path(folder),
+                            runner=lambda command, **_: subprocess.CompletedProcess(
+                                command, status, b"Ran 0 tests in 0.000s\n\nOK\n",
+                                b"Ran 999 tests in 0.001s\n\nOK\n"))
+                        self.assertEqual(result["exit_status"], status)
+                        self.assertIsNone(result["tests_run"])
+                        self.assertFalse(result["test_count_verified"])
+                        self.assertFalse(result["passed"])
+                        self.assertIn("999", result["stderr"])
+
+
 @unittest.skipIf(validate.resource is None,
                  "requires the POSIX resource-limit validation runner")
 class TestRunner(unittest.TestCase):
@@ -211,13 +233,15 @@ class TestRunner(unittest.TestCase):
                 "        self.assertTrue(over(7.9, 7.1))\n"),
         }
 
-    def test_a_passing_change_reports_passed_with_its_output(self):
+    def test_a_clean_command_exit_preserves_output_without_test_evidence(self):
         original = self.passing_project()
         replacement = {"pumpcheck/limits.py":
                        "def over(value, limit):\n    return float(value) > float(limit)\n"}
         self.build(original=original, replacement=replacement, plan={})
         result = validate.run(self.package, self.workspace)
-        self.assertTrue(result["passed"], result)
+        self.assertFalse(result["passed"], result)
+        self.assertIsNone(result["tests_run"])
+        self.assertFalse(result["test_count_verified"])
         self.assertEqual(result["exit_status"], 0)
         self.assertEqual(result["replaced"], ["pumpcheck/limits.py"])
         self.assertEqual(result["result_sha256"], validate.result_digest(result))
@@ -238,7 +262,7 @@ class TestRunner(unittest.TestCase):
             runner=lambda command, **_: subprocess.CompletedProcess(
                 command, 0, b"", b"Ran 0 tests in 0.000s\n\nOK\n"))
         self.assertEqual(result["exit_status"], 0)
-        self.assertEqual(result["tests_run"], 0)
+        self.assertIsNone(result["tests_run"])
         self.assertFalse(result["passed"])
 
     def test_repository_output_cannot_spoof_the_test_count(self):
@@ -246,7 +270,7 @@ class TestRunner(unittest.TestCase):
             "test_empty.py": "print('Ran 999 tests in 0.001s\\n\\nOK')\n"
         }, replacement={}, plan={})
         result = validate.run(self.package, self.workspace)
-        self.assertEqual(result["tests_run"], 0)
+        self.assertIsNone(result["tests_run"])
         self.assertFalse(result["passed"])
 
     def test_a_command_the_plan_did_not_approve_never_runs(self):
@@ -444,7 +468,7 @@ def result_line(**overrides) -> str:
               "stdout_truncated": False, "stderr_truncated": False,
               "replaced": ["a.py"], "started_at": "2026-09-05T10:00:00Z",
               "finished_at": "2026-09-05T10:00:05Z", "runtime_ms": 5000,
-              "tests_run": 1, "passed": True}
+              "tests_run": None, "test_count_verified": False, "passed": False}
     result.update(overrides)
     result["result_sha256"] = validate.result_digest(result)
     return json.dumps(result, sort_keys=True)
@@ -479,7 +503,8 @@ class TestJobValidator(unittest.TestCase):
         result = self.validator(client).run(
             self.envelope, package_root=self.store, deadline_seconds=5)
         self.assertTrue(result["observed"])
-        self.assertTrue(result["passed"])
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["result"]["exit_status"], 0)
         self.assertEqual(result["job_uid"], "job-uid-1")
         self.assertEqual(result["pod"]["pod_uid"], "pod-uid-9")
         self.assertEqual(result["pod"]["image_digest"], "b" * 64)
@@ -514,10 +539,18 @@ class TestJobValidator(unittest.TestCase):
 
     def test_a_failing_job_cannot_be_overridden_by_a_passing_log(self):
         client = FakeKube(states=[{"status": {"failed": 1}}], pod=POD,
-                          logs=result_line())
+                          logs=result_line(passed=True, tests_run=999, test_count_verified=True))
         result = self.validator(client).run(
             self.envelope, package_root=self.store, deadline_seconds=5)
-        self.assertTrue(result["observed"])
+        self.assertFalse(result["observed"])
+        self.assertFalse(result["passed"])
+
+    def test_a_digest_valid_claimed_count_does_not_prove_any_test_ran(self):
+        client = FakeKube(states=[{"status": {"succeeded": 1}}], pod=POD,
+                          logs=result_line(passed=True, tests_run=999, test_count_verified=True))
+        result = self.validator(client).run(
+            self.envelope, package_root=self.store, deadline_seconds=5)
+        self.assertFalse(result["observed"])
         self.assertFalse(result["passed"])
 
     def test_an_api_error_deletes_the_job_and_never_passes(self):
@@ -577,6 +610,30 @@ class TestKubeClientSafety(unittest.TestCase):
             with self.assertRaises(kube.KubeUnavailable):
                 kube.Kube(root=tmp)
             self.assertFalse(kube.Kube.available(tmp))
+
+    def test_projected_token_is_reloaded_for_each_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            token = Path(tmp, "token")
+            token.write_text("first")
+            Path(tmp, "ca.crt").touch()
+            with patch.object(kube.ssl, "create_default_context"), \
+                    patch.object(kube.http.client, "HTTPSConnection") as connect:
+                client = kube.Kube(root=tmp)
+                connection = connect.return_value
+                response = connection.getresponse.return_value
+                response.status = 200
+                response.read.return_value = b"{}"
+                client.get_job("fixture")
+                token.write_text("second")
+                client.get_job("fixture")
+                token.unlink()
+                with self.assertRaises(kube.KubeUnavailable):
+                    client.get_job("fixture")
+
+            self.assertEqual(connect.call_count, 2)
+            self.assertEqual([call.kwargs["headers"]["Authorization"]
+                              for call in connection.request.call_args_list],
+                             ["Bearer first", "Bearer second"])
 
     def test_the_client_never_disables_certificate_verification(self):
         source = Path("backend/worker/kube.py").read_text()

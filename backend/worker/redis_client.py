@@ -133,19 +133,31 @@ class Redis:
                 raise RedisUnavailable("redis reply line exceeded the size limit")
             self._fill()
         line, self._buffer = self._buffer.split(b"\r\n", 1)
+        if len(line) > MAX_LINE_BYTES:
+            raise RedisUnavailable("redis reply line exceeded the size limit")
         return line
 
     def _read_exactly(self, count: int) -> bytes:
         while len(self._buffer) < count + 2:            # payload plus CRLF
             self._fill()
+        if self._buffer[count:count + 2] != b"\r\n":
+            raise RedisUnavailable("malformed redis bulk reply")
         data = self._buffer[:count]
         self._buffer = self._buffer[count + 2:]
         return data
 
-    def _read_reply(self, depth: int = 0):
+    def _read_reply(self, depth: int = 0, budget=None):
+        if budget is None:
+            budget = [MAX_REPLY_BYTES, MAX_ARRAY_ITEMS]
+        budget[1] -= 1
+        if budget[1] < 0:
+            raise RedisUnavailable("redis reply exceeded the item limit")
         if depth > 8:
             raise RedisUnavailable("redis reply nested too deeply")
         line = self._read_line()
+        budget[0] -= len(line) + 2
+        if budget[0] < 0:
+            raise RedisUnavailable("redis reply exceeded the size limit")
         if not line:
             raise RedisUnavailable("empty redis reply")
         marker, body = line[:1], line[1:]
@@ -159,16 +171,17 @@ class Redis:
             length = int(body)
             if length == -1:
                 return None
-            if length > MAX_REPLY_BYTES:
+            budget[0] -= length + 2
+            if length < 0 or budget[0] < 0:
                 raise RedisUnavailable("redis bulk reply exceeded the size limit")
             return self._read_exactly(length)
         if marker == b"*":
             count = int(body)
             if count == -1:
                 return None
-            if count > MAX_ARRAY_ITEMS:
+            if count < 0 or count > budget[1]:
                 raise RedisUnavailable("redis array reply exceeded the item limit")
-            return [self._read_reply(depth + 1) for _ in range(count)]
+            return [self._read_reply(depth + 1, budget) for _ in range(count)]
         raise RedisUnavailable("unrecognised redis reply type")
 
     def _raw_command(self, args: list):
@@ -178,7 +191,10 @@ class Redis:
             self._socket.sendall(self._encode(args))
         except OSError as exc:
             raise RedisUnavailable("redis write failed") from exc
-        return self._read_reply()
+        try:
+            return self._read_reply()
+        except ValueError as exc:
+            raise RedisUnavailable("malformed redis reply") from exc
 
     def command(self, *args, timeout: float | None = None):
         """One request, one reply.
@@ -279,6 +295,12 @@ class Redis:
         if nx:
             args.append("NX")
         return self.command(*args) is not None
+
+    def scard(self, key: str) -> int:
+        return int(self.command("SCARD", key))
+
+    def sismember(self, key: str, member: str) -> bool:
+        return bool(self.command("SISMEMBER", key, member))
 
     def get(self, key: str) -> str | None:
         return _text_or_none(self.command("GET", key))

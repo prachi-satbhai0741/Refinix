@@ -42,7 +42,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -261,12 +260,8 @@ def run(package: Path, workspace: Path, *, runner=subprocess.run) -> dict:
         stdout, stderr = b"", f"validation could not start: {type(exc).__name__}".encode()
         status = 126
     runtime_ms = int((time.monotonic() - begin) * 1000)
-    summary = re.search(
-        r"(?:^|\n)Ran\s+(\d+)\s+tests?\s+in\s+[0-9.]+s\n\n"
-        r"OK(?:\s+\([^\n]*\))?\n?\Z",
-        stderr.decode("utf-8", "replace")) if status == 0 else None
-    tests_run = int(summary.group(1)) if summary else 0
-
+    # The repository controls stdout, stderr and the unittest process.
+    # Its own summary cannot establish that any tests actually ran.
     result = {
         "result_version": RESULT_VERSION,
         "command": command,
@@ -280,11 +275,10 @@ def run(package: Path, workspace: Path, *, runner=subprocess.run) -> dict:
         "started_at": started,
         "finished_at": _now(),
         "runtime_ms": runtime_ms,
-        "tests_run": tests_run,
-        # A clean exit with zero discovered tests is not evidence that the
-        # reviewed change works. The approved plan sets the minimum.
-        "passed": (status == 0 and not timed_out
-                   and tests_run >= plan.get("minimum_tests", 1)),
+        "tests_run": None,
+        "test_count_verified": False,
+        "passed": False,
+
     }
     result["result_sha256"] = result_digest(result)
     return result
@@ -317,14 +311,15 @@ def main(argv: list[str] | None = None) -> int:
         result = run(package, workspace)
     except PlanError as exc:
         failure = {"result_version": RESULT_VERSION, "passed": False,
-                   "exit_status": 125, "error": str(exc),
+                   "tests_run": None, "test_count_verified": False, "exit_status": 125, "error": str(exc),
                    "finished_at": _now()}
         failure["result_sha256"] = result_digest(failure)
         sys.stdout.write(json.dumps(failure, sort_keys=True) + "\n")
         return 125
     # One line, so the executor can read it out of bounded Pod logs.
     sys.stdout.write(json.dumps(result, sort_keys=True) + "\n")
-    return 0 if result["passed"] else 1
+    # Job completion tracks the observed command exit, separately from test evidence.
+    return 0 if result["exit_status"] == 0 and not result["timed_out"] else 1
 
 
 if __name__ == "__main__":                                    # pragma: no cover

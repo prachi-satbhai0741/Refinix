@@ -179,6 +179,11 @@ def parse_result(logs: str) -> dict | None:
         if not isinstance(recorded, str) or \
                 validate.result_digest(found) != recorded:
             continue
+        # A self-digest protects against corruption, not fabricated test counts.
+        if (found.get("tests_run") is not None or
+                found.get("test_count_verified") is not False or
+                found.get("passed") is not False):
+            return None
         return found
     return None
 
@@ -251,9 +256,6 @@ class JobValidator:
                 return {"cancelled": False, "observed": False, "job_name": name,
                         "job_uid": job_uid, "pod": evidence,
                         "error": "the validation Job did not finish in time"}
-            passed = bool(outcome["state"] == "succeeded" and result
-                          and result.get("passed") is True
-                          and result.get("exit_status") == 0)
             return {
                 "cancelled": False,
                 "observed": result is not None,
@@ -261,9 +263,8 @@ class JobValidator:
                 "job_uid": job_uid,
                 "job_state": outcome["state"],
                 "pod": evidence,
-                # `passed` comes from the runner's own recorded exit status,
-                # never from the Job's phase and never from its creation.
-                "passed": passed,
+                # A clean command exit can be observed without test evidence.
+                "passed": False,
                 "result": result,
                 "package_sha256": stored.get("package_sha256"),
             }

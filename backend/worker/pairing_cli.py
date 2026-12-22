@@ -98,14 +98,17 @@ def main(argv: list[str] | None = None) -> int:
         # Metadata only: no salt, no hash, no code, no credential.
         print(json.dumps({"relationships": store.relationships(),
                           "open_codes": store.open_code_count(),
+                          "pending_revocations": store.pending_revocations(),
                           "epoch": store.epoch()}, indent=2, sort_keys=True))
         return 0
 
     if args.command == "revoke":
         removed = store.revoke(args.relationship_id)
+        pending = args.relationship_id in store.pending_revocations()
+        if pending:
+            sys.stderr.write("credential revoked; execution fence pending worker reconciliation\n")
+            return 1
         sys.stderr.write("revoked\n" if removed else "no such relationship\n")
-        # Restart the worker and the executor so nothing in flight survives the
-        # revocation; the fence is recorded either way.
         return 0 if removed else 1
 
     return 2

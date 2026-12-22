@@ -17,6 +17,7 @@ claims *given* the documented Redis semantics.
 from __future__ import annotations
 
 import pathlib
+import threading
 import time
 import unittest
 import uuid
@@ -25,7 +26,7 @@ from unittest.mock import patch
 from backend.contracts import profiles, v1
 from backend.worker import executor as executor_module
 from backend.worker import pairing as pairing_module
-from backend.worker import runtime
+from backend.worker import redis_client, runtime
 from backend.worker import dispatch as dispatch_module
 from backend.worker.dispatch import DispatchError, DispatchQueue, ExecutorSession
 from backend.worker.redis_client import RedisUnavailable
@@ -56,6 +57,7 @@ class FakeRedis:
         self.lose_reply_after_commit = False
         self.reads_fail = False
         self.streams: dict[str, list] = {}
+        self.sets = {}
         self.keys: dict[str, tuple[str, float | None]] = {}
         self.groups: dict[str, dict] = {}       # key -> {consumer: [(id, claimed_at)]}
         self.clock = time.time()
@@ -153,6 +155,9 @@ class FakeRedis:
     def xrange(self, key, start="-", end="+", *, count=None):
         self._read_guard()
         entries = list(self.streams.get(key, []))
+        if start.startswith("("):
+            boundary = tuple(map(int, start[1:].split("-")))
+            entries = [entry for entry in entries if tuple(map(int, entry[0].split("-"))) > boundary]
         return entries[:count] if count else entries
 
     def set(self, key, value, *, nx=False, ex=None):
@@ -161,6 +166,14 @@ class FakeRedis:
             return False
         self.keys[key] = (value, None if ex is None else self._now() + ex)
         return True
+
+    def scard(self, key):
+        self._read_guard()
+        return len(self.sets.get(key, set()))
+
+    def sismember(self, key, member):
+        self._read_guard()
+        return member in self.sets.get(key, set())
 
     def get(self, key):
         self._read_guard()
@@ -190,17 +203,62 @@ class FakeRedis:
         """
         self._write_guard()
         if script is dispatch_module.COMMIT_DISPATCH:
-            maxlen, envelope, attempt_id, epoch, enqueued, record, ttl = args
+            maxlen, envelope, attempt_id, epoch, enqueued, record, ttl, cap, reservation = args
+            if self._alive(keys[1]) != reservation:
+                return b"unknown"
+            if self._alive(keys[4]):
+                self.delete(keys[1])
+                return b"revoked"
+            if self.scard(keys[2]) >= cap:
+                self.delete(keys[1])
+                return b"full"
+            if self._alive(keys[3]):
+                self.delete(keys[1])
+                return b"duplicate"
             entry = self.xadd(keys[0], {"envelope": envelope,
                                         "attempt_id": attempt_id,
                                         "epoch": epoch,
                                         "enqueued_at": enqueued},
-                              maxlen=int(maxlen))
+                              maxlen=None)
+            self.sets.setdefault(keys[2], set()).add(attempt_id)
+            self.set(keys[3], envelope)
             self.set(keys[1], record, ex=int(ttl))
             if self.lose_reply_after_commit:
                 # Committed. The caller will never hear so.
                 raise RedisUnavailable("redis closed the connection")
             return entry.encode()
+        if script is dispatch_module.CLEAR_RESERVATION:
+            if self._alive(keys[0]) != args[0]:
+                return 0
+            self.delete(keys[0])
+            return 1
+        if script is dispatch_module.PUBLISH_EVENT:
+            owner, maxlen, event, sequence, ttl, progress, terminal, attempt, fenced_ok = args
+            if self._alive(keys[0]) != owner:
+                return 0
+            if fenced_ok != "1" and (self._alive(keys[5]) or self._alive(keys[6])):
+                return 0
+            self.xadd(keys[1], {"event": event, "sequence": str(sequence)}, maxlen=maxlen)
+            self.expire(keys[1], ttl)
+            self.set(keys[2], progress)
+            if terminal == "1":
+                self.sets.setdefault(keys[3], set()).discard(attempt)
+            return 1
+        if script is dispatch_module.ACKNOWLEDGE_OWNED:
+            owner, group, entry, ttl = args
+            if self._alive(keys[0]) != owner:
+                return 0
+            self.xack(keys[1], group, entry)
+            stream = self.streams.get(keys[1], [])
+            for index, record in enumerate(stream):
+                if record[0] == entry:
+                    del stream[index]
+                    if index < self.groups[keys[1]]["delivered"]:
+                        self.groups[keys[1]]["delivered"] -= 1
+                    break
+            self.expire(keys[2], ttl)
+            self.expire(keys[3], ttl)
+            return 1
         if script is dispatch_module.EXTEND_LEASE:
             owner, lease_ttl, stamp, beat_ttl = args
             if self._alive(keys[0]) != owner:
@@ -382,7 +440,7 @@ class TestPackageRetention(unittest.TestCase):
             def __init__(self):
                 self.sweeps = 0
 
-            def purge_expired(self):
+            def purge_expired(self, *, is_active):
                 self.sweeps += 1
 
         store = Store()
@@ -514,8 +572,11 @@ class TestAmbiguousCommit(Base):
         env = envelope()
         redis = self.redis
 
+        original = redis.eval
         def refuse(script, keys, args):
-            raise RedisUnavailable("the write never ran")
+            if script is dispatch_module.COMMIT_DISPATCH:
+                raise RedisUnavailable("the write never ran")
+            return original(script, keys, args)
 
         redis.eval = refuse
         with self.assertRaises(DispatchError) as caught:
@@ -546,6 +607,12 @@ class TestAmbiguousCommit(Base):
         self.assertEqual(caught.exception.code, "internal_error")
 
 class TestEventReplay(Base):
+    def test_replay_refuses_a_stalled_page_cursor(self):
+        with patch.object(self.redis, "xrange", return_value=[("1-0", {})]) as read:
+            with self.assertRaises(DispatchError):
+                self.events(envelope().attempt_id)
+            self.assertEqual(read.call_count, 2)
+
     def test_events_replay_in_sequence_order(self):
         env = envelope()
         self.run_with(env, [("delta", "one"), ("delta", "two"), DONE_STOP])
@@ -638,6 +705,7 @@ class TestExecution(Base):
             called.append(1)
             yield DONE_STOP
 
+        self.session.claim(env.attempt_id, 0)
         with patch.object(runtime, "stream_chat", never):
             self.assertEqual(self.executor.execute(env, epoch=0), "failed")
         self.assertEqual(called, [])
@@ -668,6 +736,7 @@ class TestCancellationAndFencing(Base):
                 return
             yield "delta", "second"
 
+        self.session.claim(env.attempt_id, 0)
         with patch.object(runtime, "stream_chat", cancelling):
             self.assertEqual(self.executor.execute(env, epoch=0), "cancelled")
 
@@ -679,6 +748,30 @@ class TestCancellationAndFencing(Base):
         self.queue.revoke_relationship(RELATIONSHIP)
         self.assertEqual(self.run_with(env, [("delta", "x"), DONE_STOP]),
                          "cancelled")
+
+    def test_quiet_runtime_keeps_lease_past_original_expiry(self):
+        env = envelope()
+        self.session.claim(env.attempt_id, 0)
+        renewed = threading.Event()
+        heartbeat = self.session.heartbeat
+
+        def observe(attempt_id, epoch):
+            owned = heartbeat(attempt_id, epoch)
+            if owned:
+                renewed.set()
+            return owned
+
+        def quiet(*args, **kwargs):
+            self.redis.advance(v1.LEASE_SECONDS - 5)
+            self.assertTrue(renewed.wait(3))
+            self.redis.advance(6)
+            self.assertTrue(self.session.still_owned(env.attempt_id, 0))
+            yield "delta", "quiet reply"
+            yield DONE_STOP
+
+        with patch.object(self.session, "heartbeat", observe), \
+                patch.object(runtime, "stream_chat", quiet):
+            self.assertEqual(self.executor.execute(env, 0), "completed")
 
     def test_a_lost_lease_stops_generation(self):
         """Another executor reclaimed the attempt; producing a second copy of
@@ -697,7 +790,8 @@ class TestCancellationAndFencing(Base):
             yield "delta", "second"
 
         with patch.object(runtime, "stream_chat", generating):
-            self.assertEqual(self.executor.execute(env, epoch=0), "cancelled")
+            self.assertEqual(self.executor.execute(env, epoch=0), "interrupted")
+        self.assertEqual(self.queue.read_events(RELATIONSHIP, env.attempt_id, admitted=True), [])
 
 
 class TestLeasesAndRecovery(Base):
@@ -857,6 +951,37 @@ class TestRestartRecovery(Base):
         self.run_with(env, [("delta", "hello"), DONE_STOP])
         self.assertEqual(self.queue.active_attempts(RELATIONSHIP), 0)
 
+    def test_completed_log_expiry_does_not_restore_capacity_charge(self):
+        env = envelope()
+        self.enqueue(env)
+        self.run_with(env, [("delta", "hello"), DONE_STOP])
+        self.redis.streams.pop(v1.redis_key("events", RELATIONSHIP, env.attempt_id))
+        self.assertEqual(self.queue.active_attempts(RELATIONSHIP), 0)
+        self.redis.reachable = False
+        with self.assertRaises(DispatchError):
+            self.queue.active_attempts(RELATIONSHIP)
+
+    def test_partial_reclaim_preserves_history_and_interrupts(self):
+        env = envelope()
+        self.enqueue(env)
+        self.session.claim(env.attempt_id, 0)
+        def dying(*args, **kwargs):
+            yield "delta", "first"
+            raise executor_module.Stopped()
+        with patch.object(runtime, "stream_chat", dying), self.assertRaises(executor_module.Stopped):
+            self.executor.execute(env, 0)
+        self.redis.advance(v1.LEASE_SECONDS + 1)
+        second = ExecutorSession(self.redis, RELATIONSHIP, "consumer-b")
+        second.claim(env.attempt_id, 0)
+        worker = executor_module.Executor(second, node_id=NODE)
+        with patch.object(runtime, "stream_chat") as runtime_call:
+            self.assertEqual(worker.execute(env, 0, recovered=True), "interrupted")
+        runtime_call.assert_not_called()
+        events = self.events(env.attempt_id)
+        self.assertEqual([event["sequence"] for event in events], list(range(1, len(events) + 1)))
+        self.assertEqual(events[-1]["data"]["current"], "interrupted")
+        self.assertEqual(self.queue.active_attempts(RELATIONSHIP), 0)
+
     def test_more_than_two_sequential_attempts_complete(self):
         """MAX_ACTIVE is 2. With capacity derived from finished state rather
         than a counter, a third and fourth request must still be admissible."""
@@ -868,6 +993,28 @@ class TestRestartRecovery(Base):
             self.assertEqual(
                 self.run_with(env, [("delta", "hi"), DONE_STOP]), "completed")
             self.assertEqual(self.queue.active_attempts(RELATIONSHIP), 0)
+
+
+class TestRedisReplyBudget(unittest.TestCase):
+    def test_fragmented_array_uses_one_cumulative_byte_budget(self):
+        from unittest.mock import Mock
+        client = redis_client.Redis("unused")
+        client._socket = Mock()
+        client._socket.recv.side_effect = [b"*2\r\n", b"$5\r\nabcde\r\n",
+                                           b"$5\r\nfghij\r\n"]
+        with patch.object(redis_client, "MAX_REPLY_BYTES", 20):
+            with self.assertRaises(RedisUnavailable):
+                client.command("TEST")
+            self.assertIsNone(client._socket)
+
+    def test_independent_commands_get_fresh_budgets(self):
+        from unittest.mock import Mock
+        client = redis_client.Redis("unused")
+        client._socket = Mock()
+        client._socket.recv.side_effect = [b"+one\r\n", b"+two\r\n"]
+        with patch.object(redis_client, "MAX_REPLY_BYTES", 8):
+            self.assertEqual(client.command("TEST"), b"one")
+            self.assertEqual(client.command("TEST"), b"two")
 
 
 class TestAmbiguousDispatch(Base):
@@ -1030,7 +1177,8 @@ class TestPendingEntryRecovery(Base):
         """Acknowledgement is the point of no return, so its call sites are
         worth pinning: poison, terminal duplicate, and a stored outcome."""
         source = pathlib.Path(executor_module.__file__).read_text()
-        self.assertEqual(source.count("self.session.acknowledge(entry_id)"), 3)
+        self.assertEqual(source.count("self.session.acknowledge(entry_id)"), 1)
+        self.assertEqual(source.count("self.session.acknowledge_owned("), 1)
 
 
 class TestLeaseOwnership(Base):
@@ -1101,6 +1249,19 @@ class TestDuplicateAndPending(Base):
             self.executor._handle("1-2", self.entry(env), recovered=True)
         self.assertEqual(called, [], "the duplicate produced a second answer")
         self.assertNotIn("1-2", self.pending(), "the duplicate stays pending")
+
+    def test_terminal_survives_replay_expiry_until_acknowledged(self):
+        env = envelope()
+        self.deliver(env, "1-1")
+        with patch.object(self.session, "acknowledge_owned", return_value=False), \
+                patch.object(runtime, "stream_chat", fake_stream([("delta", "first"), DONE_STOP])):
+            self.executor._handle("1-1", self.entry(env), recovered=False)
+        self.redis.streams.pop(v1.redis_key("events", RELATIONSHIP, env.attempt_id))
+        self.redis.advance(v1.RETENTION_SECONDS + 1)
+        with patch.object(runtime, "stream_chat") as runtime_call:
+            self.executor._handle("1-1", self.entry(env), recovered=True)
+        runtime_call.assert_not_called()
+        self.assertNotIn("1-1", self.pending())
 
     def test_a_completed_attempt_is_acknowledged(self):
         env = envelope()

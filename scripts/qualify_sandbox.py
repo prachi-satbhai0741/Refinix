@@ -83,7 +83,7 @@ def files(**named) -> list[dict]:
 
 def summary(report: dict) -> dict:
     return {k: report.get(k) for k in ("ran", "refused", "error", "exit_status",
-                                       "tests_run", "service_exit", "output_truncated",
+                                       "tests_run", "test_count_verified", "service_exit", "output_truncated",
                                        "landlock_abi", "controls")}
 
 
@@ -107,11 +107,11 @@ def qualify(report: Report, home: Path) -> None:
     if not status["available"]:
         return
     result = sandbox.validate(files(**{"module.py": MODULE, "test_module.py": PASSING}))
-    report.record("an ordinary passing test passes", sandbox_local.passed(result),
+    report.record("the controlled ordinary test command exits cleanly", sandbox_local.command_completed(result),
                   summary(result))
     result = sandbox.validate(files(**{"test_confined.py": HOSTILE}))
     report.record("the network, files outside the workspace and signals are denied inside",
-                  sandbox_local.passed(result) and result.get("tests_run") == 3,
+                  sandbox_local.command_completed(result),
                   {**summary(result), "output": (result.get("output") or "")[-800:]})
     cancel = threading.Event()
     threading.Timer(3.0, cancel.set).start()
@@ -133,9 +133,11 @@ def qualify(report: Report, home: Path) -> None:
     sandbox.deadline_seconds = sandbox_local.DEADLINE_SECONDS + 60
     result = sandbox.validate(files(**{"test_flood.py": FLOOD}))
     report.record("a flood of output is capped",
-                  sandbox_local.passed(result) and result.get("output_truncated") is True
+                  sandbox_local.command_completed(result) and result.get("output_truncated") is True
                   and len(result.get("output") or "") <= sandbox_local.OUTPUT_LIMIT,
                   summary(result))
+    report.record("independent minimum-test evidence is available",
+                  False, "Repository test counts are unverified; validation qualification is held.")
     sandbox.cleanup_leftovers()
     left = leftovers(home)
     report.record("afterwards no Refinix service, mount or record is left behind",

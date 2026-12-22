@@ -15,35 +15,16 @@ Every key and limit comes from `backend.contracts.v1`; none is redefined here.
     af:1.0:<relationship>:heartbeat:<attempt>       liveness of the owner
     af:1.0:<relationship>:idempotency:<key>         one answer per key
 
-Four design points, each a failure mode rather than a preference.
-
-**Redis is coordination, never canonical.** Every key expires; the streams are
-capped by `MAX_DISPATCH_ENTRIES` and `MAX_EVENT_ENTRIES`. Losing Redis loses
-queue position and replay. The coordinator's SQLite keeps the canonical history
-and nothing here can delete it.
-
-**The dispatch stream is also the attempt record.** There is no second index and
-no process-local dictionary: `find_attempt` scans the stream, which is bounded
-at 128 entries by the contract. That is what lets `poll`, `events` and `cancel`
-answer correctly after the API Pod restarts — the receipt is in Redis, so the
-routes are too.
-
-**The receipt commits atomically.** `XADD` and the "accepted" marker land in one
-`EVAL`, so there is no window in which the work is queued but the receipt says
-otherwise. Before this was atomic, a failure between them returned 503 to a
-coordinator whose work was already running.
-
-**A terminal event is the done marker.** No separate key: the last
-`attempt.state` in the event log is the record of completion, it expires with
-the log, and the executor consults it before running anything. That is what
-makes a duplicate delivery after a completed run a no-op instead of a second
-answer.
+Dispatch entries and active envelopes survive replay expiry. The executor uses
+a unique lease generation for every claim, fences each event and acknowledgement
+in Redis, and keeps the terminal marker until its dispatch entry is retired.
 """
 
 from __future__ import annotations
 
 import json
 import time
+import uuid
 
 from backend.contracts import v1
 from backend.worker.redis_client import Redis, RedisError, RedisUnavailable
@@ -60,13 +41,61 @@ RESERVATION_SECONDS = 60
 
 # Queue the envelope and mark the receipt accepted together. Either the work is
 # dispatched and the caller is told so, or neither happened.
+# Active entries and their envelopes are retained independently of replay.
 COMMIT_DISPATCH = """
-local entry = redis.call('XADD', KEYS[1], 'MAXLEN', '~', ARGV[1], '*',
+if redis.call('GET', KEYS[2]) ~= ARGV[9] then return 'unknown' end
+if redis.call('EXISTS', KEYS[5]) == 1 then
+  redis.call('DEL', KEYS[2]); return 'revoked'
+end
+if redis.call('SCARD', KEYS[3]) >= tonumber(ARGV[8]) then
+  redis.call('DEL', KEYS[2]); return 'full'
+end
+if redis.call('EXISTS', KEYS[4]) == 1 then
+  redis.call('DEL', KEYS[2]); return 'duplicate'
+end
+local entry = redis.call('XADD', KEYS[1], '*',
                          'envelope', ARGV[2], 'attempt_id', ARGV[3],
                          'epoch', ARGV[4], 'enqueued_at', ARGV[5])
+redis.call('SADD', KEYS[3], ARGV[3])
+redis.call('SET', KEYS[4], ARGV[2])
 redis.call('SET', KEYS[2], ARGV[6], 'EX', tonumber(ARGV[7]))
 return entry
 """
+
+CLEAR_RESERVATION = """
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call('DEL', KEYS[1])
+return 1
+"""
+
+PUBLISH_EVENT = """
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if ARGV[9] ~= '1' and (redis.call('EXISTS', KEYS[6]) == 1 or
+                       redis.call('EXISTS', KEYS[7]) == 1) then return 0 end
+redis.call('XADD', KEYS[2], 'MAXLEN', '~', ARGV[2], '*',
+           'event', ARGV[3], 'sequence', ARGV[4])
+redis.call('EXPIRE', KEYS[2], tonumber(ARGV[5]))
+redis.call('SET', KEYS[3], ARGV[6])
+if ARGV[7] == '1' then
+  redis.call('SREM', KEYS[4], ARGV[8])
+end
+return 1
+"""
+
+ACKNOWLEDGE_OWNED = """
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call('XACK', KEYS[2], ARGV[2], ARGV[3])
+redis.call('XDEL', KEYS[2], ARGV[3])
+redis.call('EXPIRE', KEYS[3], tonumber(ARGV[4]))
+redis.call('EXPIRE', KEYS[4], tonumber(ARGV[4]))
+return 1
+"""
+
+
+def _index(relationship_id, kind, attempt_id=None):
+    prefix = v1.redis_key("dispatch", relationship_id)
+    return f"{prefix}:{kind}" + (f":{attempt_id}" if attempt_id else "")
+
 
 # Extend a lease only while we still hold it. A blind EXPIRE would let a slow
 # executor keep alive a lease another executor legitimately reclaimed.
@@ -138,7 +167,8 @@ class DispatchQueue:
     # ------------------------------------------------------------- receipt ---
 
     def enqueue(self, envelope: v1.JobEnvelope, *, scope: str, body_digest: str,
-                idempotency_key: str, epoch: int, attempt_payload: dict) -> dict:
+                idempotency_key: str, epoch: int, attempt_payload: dict,
+                max_active: int = v1.MAX_DISPATCH_ENTRIES) -> dict:
         """Persist the envelope, then return the attempt payload for the 202.
 
         Returns the *stored* payload on a replayed key, so a retried request and
@@ -147,7 +177,7 @@ class DispatchQueue:
         relationship_id = envelope.relationship_id
         key = v1.redis_key("idempotency", relationship_id, idempotency_key)
         record = {"scope": scope, "body": body_digest, "state": "reserved",
-                  "attempt": attempt_payload}
+                  "attempt": attempt_payload, "reservation": str(uuid.uuid4())}
 
         # PHASE ONE — reserve. Nothing has been queued yet, so a failure here
         # is definite: the dispatch command was never sent.
@@ -166,79 +196,55 @@ class DispatchQueue:
         # PHASE TWO — commit. From here the outcome is NOT knowable from the
         # exception alone. The command is atomic on the server, which says
         # nothing about whether its reply reached this process.
+        reservation = json.dumps(record)
         record["state"] = "accepted"
         try:
-            self.redis.eval(
+            result = self.redis.eval(
                 COMMIT_DISPATCH,
-                [v1.redis_key("dispatch", relationship_id), key],
+                [v1.redis_key("dispatch", relationship_id), key,
+                 _index(relationship_id, "active"),
+                 _index(relationship_id, "envelope", envelope.attempt_id),
+                 v1.redis_key("cancel", relationship_id, relationship_id)],
                 [v1.MAX_DISPATCH_ENTRIES, envelope.model_dump_json(),
                  envelope.attempt_id, str(epoch), _now(),
-                 json.dumps(record), v1.RETENTION_SECONDS])
+                 json.dumps(record), v1.RETENTION_SECONDS,
+                 min(max_active, v1.MAX_DISPATCH_ENTRIES), reservation])
+            if result in (b"full", b"revoked", b"duplicate"):
+                if result == b"full":
+                    raise DispatchError("unavailable", "worker capacity is full", True, 429)
+                raise DispatchError("idempotency_conflict", "attempt unavailable", False, 409)
+            if result == b"unknown":
+                raise _unknown("the reservation changed before commit.")
             return attempt_payload
         except (RedisUnavailable, RedisError) as exc:
-            return self._after_ambiguous_commit(envelope, key, record,
-                                                attempt_payload, exc)
+            return self._after_ambiguous_commit(key, reservation, record, exc)
 
-    def _after_ambiguous_commit(self, envelope: v1.JobEnvelope, key: str,
-                                record: dict, attempt_payload: dict,
+    def _after_ambiguous_commit(self, key: str, reservation: str, record: dict,
                                 cause: Exception) -> dict:
-        """Find out whether the commit landed, or say that we could not.
-
-        Three outcomes, and only one of them may authorise a local fallback.
-
-        * **The entry is in the dispatch stream.** It committed. The reply was
-          lost, not the work; answer 202 so the coordinator streams it rather
-          than running a second copy.
-        * **The entry is absent AND the receipt still reads "reserved".**
-          `COMMIT_DISPATCH` writes both in one script, so a receipt that never
-          advanced proves the `XADD` never ran either. Only this branch is
-          definite.
-        * **Anything else** — the read-back also failed, the receipt is gone,
-          or the two disagree — is unknown, and unknown must never become a
-          refusal.
-        """
-        try:
-            queued = self.find_attempt(envelope.relationship_id,
-                                       envelope.attempt_id) is not None
-        except DispatchError as exc:
-            raise _unknown("the dispatch queue stopped answering while "
-                           "confirming the commit.") from exc
-
-        if queued:
-            # Best effort: re-mark the receipt so a retry replays instead of
-            # reserving again. Failing this changes nothing that matters — the
-            # work is queued either way.
-            try:
-                self.redis.set(key, json.dumps(record), ex=v1.RETENTION_SECONDS)
-            except (RedisUnavailable, RedisError):
-                pass
-            return attempt_payload
-
+        """Resolve a lost commit reply against the exact reservation."""
         try:
             stored = self.redis.get(key)
-        except (RedisUnavailable, RedisError) as exc:
+            if stored is not None:
+                observed = json.loads(stored)
+                if observed == record:
+                    return observed["attempt"]
+                if stored == reservation and self.redis.eval(
+                        CLEAR_RESERVATION, [key], [reservation]):
+                    raise _definite("the dispatch did not commit.") from cause
+        except (RedisUnavailable, RedisError, ValueError) as exc:
             raise _unknown("the dispatch queue stopped answering while "
                            "confirming the commit.") from exc
-
-        if stored is not None:
-            try:
-                if json.loads(stored).get("state") == "reserved":
-                    return self._refuse_reservation(key, cause)
-            except ValueError:
-                pass
-        # The receipt expired, was evicted, or reads as accepted while the
-        # stream does not show the entry. Neither claim can be trusted over the
-        # other, so nothing here is proof.
         raise _unknown("the dispatch state could not be read back.") from cause
 
-    def _refuse_reservation(self, key: str, cause: Exception) -> dict:
-        """Release the reservation and report a definite non-acceptance."""
+    def replay_receipt(self, relationship_id: str, *, idempotency_key: str,
+                       scope: str, body_digest: str) -> dict | None:
+        key = v1.redis_key("idempotency", relationship_id, idempotency_key)
         try:
-            self.redis.delete(key)
-        except (RedisUnavailable, RedisError):
-            pass          # it expires on its own; the refusal is still definite
-        raise _definite("the dispatch queue rejected the commit and nothing "
-                        "was queued.") from cause
+            if self.redis.get(key) is None:
+                return None
+        except (RedisError, RedisUnavailable) as exc:
+            raise _unknown("the stored receipt could not be read.") from exc
+        return self._replay_receipt(key, scope, body_digest)
 
     def _replay_receipt(self, key: str, scope: str, body_digest: str) -> dict:
         """Answer a request whose key was already reserved.
@@ -285,8 +291,8 @@ class DispatchQueue:
         try:
             self.redis.set(v1.redis_key("cancel", relationship_id, attempt_id),
                            "1", ex=v1.RETENTION_SECONDS)
-        except RedisUnavailable as exc:
-            raise _definite("cancellation could not be recorded") from exc
+        except (RedisUnavailable, RedisError) as exc:
+            raise _unknown("cancellation could not be recorded") from exc
 
     def cancelled(self, relationship_id: str, attempt_id: str) -> bool:
         """Whether a cancellation has been recorded for this attempt.
@@ -297,8 +303,8 @@ class DispatchQueue:
         try:
             return self.redis.get(
                 v1.redis_key("cancel", relationship_id, attempt_id)) is not None
-        except RedisUnavailable as exc:
-            raise _definite("the cancellation flag is unavailable") from exc
+        except (RedisUnavailable, RedisError) as exc:
+            raise _unknown("the cancellation flag is unavailable") from exc
 
     def revoke_relationship(self, relationship_id: str) -> None:
         """Fence every attempt of a revoked relationship.
@@ -312,74 +318,62 @@ class DispatchQueue:
         try:
             self.redis.set(
                 v1.redis_key("cancel", relationship_id, relationship_id),
-                "revoked", ex=v1.RETENTION_SECONDS)
-        except (RedisUnavailable, RedisError):
-            # Best effort here. The worker-side hash is already deleted, so the
-            # credential is dead either way; this only shortens the fence.
-            pass
+                "revoked")
+        except (RedisUnavailable, RedisError) as exc:
+            raise _unknown("the relationship revocation fence was not confirmed.") from exc
 
     # ------------------------------------------------------ attempt lookup ---
 
     def find_attempt(self, relationship_id: str, attempt_id: str) -> v1.JobEnvelope | None:
-        """The envelope this worker admitted, read back from Redis.
-
-        This is what replaces the process-local dictionary that used to gate
-        polling, streaming and cancellation. After an API Pod restart that
-        dictionary is empty while Redis still holds the receipt, so those routes
-        answered 404 for work that was running. Reading the dispatch stream
-        instead makes the answer survive the restart.
-
-        The scan is bounded by the contract: `MAX_DISPATCH_ENTRIES` is 128, and
-        the stream is trimmed to it, so this is a small constant-cost read
-        rather than a second index that could disagree with the first.
-        """
+        """Read an admitted envelope independently of replay retention."""
         try:
-            entries = self.redis.xrange(
-                v1.redis_key("dispatch", relationship_id),
-                count=v1.MAX_DISPATCH_ENTRIES)
-        except RedisUnavailable as exc:
-            raise _definite("the dispatch record is unavailable") from exc
-        for _, fields in entries:
-            if fields.get("attempt_id") != attempt_id:
-                continue
-            try:
-                return v1.parse_message(v1.JobEnvelope,
-                                        fields.get("envelope", "").encode("utf-8"))
-            except Exception:                                  # noqa: BLE001
-                return None
+            body = self.redis.get(_index(relationship_id, "envelope", attempt_id))
+            if body is not None:
+                return v1.parse_message(v1.JobEnvelope, body.encode("utf-8"))
+            # Retained legacy receipts remain readable during a drained upgrade.
+            for _, fields in self._pages(v1.redis_key("dispatch", relationship_id),
+                                         v1.MAX_DISPATCH_ENTRIES):
+                if fields.get("attempt_id") == attempt_id:
+                    return v1.parse_message(v1.JobEnvelope, fields["envelope"].encode("utf-8"))
+        except (RedisUnavailable, RedisError, ValueError) as exc:
+            raise _unknown("the dispatch record is unavailable.") from exc
         return None
 
     def active_attempts(self, relationship_id: str) -> int:
-        """How many admitted attempts have not reached a terminal event.
-
-        Derived from Redis, not from a counter this process keeps: a restarted
-        API had a queue depth of zero while work was running, and a stale
-        dictionary entry could hold capacity against a finished attempt forever.
-        """
         try:
-            entries = self.redis.xrange(
-                v1.redis_key("dispatch", relationship_id),
-                count=v1.MAX_DISPATCH_ENTRIES)
-        except RedisUnavailable:
-            return 0
-        active = 0
-        for _, fields in entries:
-            attempt_id = fields.get("attempt_id")
-            if attempt_id and self.terminal_state(relationship_id, attempt_id) is None:
-                active += 1
-        return active
+            return self.redis.scard(_index(relationship_id, "active"))
+        except (RedisUnavailable, RedisError) as exc:
+            raise _unknown("active capacity is unavailable.") from exc
+
+    def is_active(self, relationship_id: str, attempt_id: str) -> bool:
+        try:
+            return self.redis.sismember(_index(relationship_id, "active"), attempt_id)
+        except (RedisUnavailable, RedisError) as exc:
+            raise _unknown("active capacity is unavailable.") from exc
+
+    def _pages(self, key, limit):
+        # Allow approximate trimming overhead but bound a moving stream.
+        remaining = limit * 2
+        start = "-"
+        while True:
+            entries = self.redis.xrange(key, start=start, count=16)
+            if not entries:
+                return
+            remaining -= len(entries)
+            cursor = "(" + entries[-1][0]
+            if remaining < 0 or cursor == start:
+                raise _unknown("the replay window could not be read safely.")
+            yield from entries
+            start = cursor
 
     # -------------------------------------------------------------- events ---
 
     def terminal_state(self, relationship_id: str, attempt_id: str) -> str | None:
-        """The attempt's terminal state, or None if it has not reached one.
-
-        The last `attempt.state` event **is** the done marker. A separate key
-        would be a second source of truth that can disagree with the log and
-        expire on a different schedule; this one is written by the same atomic
-        `XADD` that records the outcome, and it expires with the log it is part
-        of.
-        """
+        """Read the durable outcome, with legacy replay as a fallback."""
+        progress = self._progress(relationship_id, attempt_id)
+        if progress:
+            current = progress["state"]
+            return current if current in v1.TERMINAL_ATTEMPT_STATES else None
         events = self._stored_events(relationship_id, attempt_id)
         state = None
         for event in events:
@@ -390,9 +384,9 @@ class DispatchQueue:
     def _stored_events(self, relationship_id: str, attempt_id: str) -> list:
         key = v1.redis_key("events", relationship_id, attempt_id)
         try:
-            entries = self.redis.xrange(key, count=v1.MAX_EVENT_ENTRIES)
-        except RedisUnavailable as exc:
-            raise _definite("the event log is unavailable") from exc
+            entries = list(self._pages(key, v1.MAX_EVENT_ENTRIES))
+        except (RedisUnavailable, RedisError) as exc:
+            raise _unknown("the event log is unavailable.") from exc
         events = []
         for _, fields in entries:
             body = fields.get("event")
@@ -418,13 +412,22 @@ class DispatchQueue:
         "not yet", not "gone".
         """
         events = self._stored_events(relationship_id, attempt_id)
-        if not events and not admitted:
+        pending = [event for event in events if event.sequence > after_sequence]
+        gap = any(event.sequence != expected for expected, event in
+                  enumerate(pending, start=after_sequence + 1))
+        if gap or (not events and (not admitted or self._progress(relationship_id, attempt_id))):
             raise DispatchError(
                 "events_expired",
                 "this attempt's events are no longer available for replay",
                 False, 410)
-        return [json.loads(event.model_dump_json())
-                for event in events if event.sequence > after_sequence]
+        return [json.loads(event.model_dump_json()) for event in pending]
+
+    def _progress(self, relationship_id, attempt_id):
+        try:
+            progress = self.redis.get(_index(relationship_id, "progress", attempt_id))
+            return json.loads(progress) if progress else None
+        except (RedisError, RedisUnavailable, ValueError) as exc:
+            raise _unknown("the attempt state is unavailable.") from exc
 
     def is_live(self) -> bool:
         return self.redis.ping()
@@ -437,6 +440,8 @@ class ExecutorSession:
         self.redis = redis
         self.relationship_id = relationship_id
         self.consumer = consumer
+        self._owners = {}
+        self._states = {}
 
     def _key(self, kind: str, identifier: str) -> str:
         return v1.redis_key(kind, self.relationship_id, identifier)
@@ -453,12 +458,16 @@ class ExecutorSession:
         the consumer name and the pairing epoch, so `still_owned` can tell "my
         lease" from "someone else re-claimed it after mine expired".
         """
-        return self.redis.set(self._key("lease", attempt_id),
-                              f"{self.consumer}:{epoch}", nx=True,
-                              ex=v1.LEASE_SECONDS)
+        owner = f"{self.consumer}:{epoch}:{uuid.uuid4()}"
+        claimed = self.redis.set(self._key("lease", attempt_id), owner, nx=True,
+                                 ex=v1.LEASE_SECONDS)
+        if claimed:
+            self._owners[attempt_id] = owner
+        return claimed
 
     def still_owned(self, attempt_id: str, epoch: int) -> bool:
-        return self.redis.get(self._key("lease", attempt_id)) == f"{self.consumer}:{epoch}"
+        owner = self._owners.get(attempt_id)
+        return owner is not None and self.redis.get(self._key("lease", attempt_id)) == owner
 
     def heartbeat(self, attempt_id: str, epoch: int) -> bool:
         """Extend the lease, atomically, and only while it is still ours.
@@ -471,7 +480,7 @@ class ExecutorSession:
         return bool(self.redis.eval(
             EXTEND_LEASE,
             [self._key("lease", attempt_id), self._key("heartbeat", attempt_id)],
-            [f"{self.consumer}:{epoch}", v1.LEASE_SECONDS, _now(),
+            [self._owners.get(attempt_id, ""), v1.LEASE_SECONDS, _now(),
              v1.HEARTBEAT_TTL_SECONDS]))
 
     def release(self, attempt_id: str, epoch: int) -> bool:
@@ -480,15 +489,19 @@ class ExecutorSession:
         An unconditional delete would remove the lease of whoever reclaimed the
         attempt after ours expired, letting two executors run it at once.
         """
+        owner = self._owners.pop(attempt_id, "")
+        self._states.pop(attempt_id, None)
         return bool(self.redis.eval(
             RELEASE_LEASE,
             [self._key("lease", attempt_id), self._key("heartbeat", attempt_id)],
-            [f"{self.consumer}:{epoch}"]))
+            [owner]))
 
     def terminal_state(self, attempt_id: str) -> str | None:
         """Whether this attempt already finished, from its own event log."""
-        return DispatchQueue(self.redis).terminal_state(self.relationship_id,
-                                                        attempt_id)
+        try:
+            return DispatchQueue(self.redis).terminal_state(self.relationship_id, attempt_id)
+        except DispatchError as exc:
+            raise RedisUnavailable(str(exc)) from exc
 
     def cancelled(self, attempt_id: str) -> bool:
         return self.redis.get(self._key("cancel", attempt_id)) is not None
@@ -497,18 +510,51 @@ class ExecutorSession:
         return self.redis.get(
             self._key("cancel", self.relationship_id)) is not None
 
-    def emit(self, event: v1.Event) -> None:
-        """Store one validated event for replay.
+    def progress(self, attempt_id):
+        queue = DispatchQueue(self.redis)
+        try:
+            progress = queue._progress(self.relationship_id, attempt_id)
+            if progress:
+                return progress
+            events = queue._stored_events(self.relationship_id, attempt_id)
+        except DispatchError as exc:
+            raise RedisUnavailable(str(exc)) from exc
+        # Legacy replay evidence, if retained, can still identify a partial run.
+        if events:
+            states = [event.data.current for event in events if event.data.kind == "attempt.state"]
+            if states:
+                return {"sequence": events[-1].sequence, "state": states[-1]}
+        return None
 
-        `sse_frame` is not used: this is storage, not a stream frame. The event
-        is re-validated on the way out in `read_events`, so a trimmed or
-        corrupted entry cannot reach a coordinator as a plausible record.
-        """
-        key = self._key("events", event.attempt_id or self.relationship_id)
-        self.redis.xadd(key, {"event": event.model_dump_json(),
-                              "sequence": str(event.sequence)},
-                        maxlen=v1.MAX_EVENT_ENTRIES)
-        self.redis.expire(key, v1.RETENTION_SECONDS)
+    def emit(self, event: v1.Event) -> None:
+        attempt = event.attempt_id
+        if event.data.kind == "attempt.state":
+            self._states[attempt] = event.data.current
+        current = self._states[attempt]
+        published = self.redis.eval(
+            PUBLISH_EVENT,
+            [self._key("lease", attempt), self._key("events", attempt),
+             _index(self.relationship_id, "progress", attempt),
+             _index(self.relationship_id, "active"),
+             _index(self.relationship_id, "envelope", attempt),
+             self._key("cancel", attempt), self._key("cancel", self.relationship_id)],
+            [self._owners.get(attempt, ""), v1.MAX_EVENT_ENTRIES,
+             event.model_dump_json(), event.sequence, v1.RETENTION_SECONDS,
+             json.dumps({"state": current, "sequence": event.sequence}),
+             "1" if current in v1.TERMINAL_ATTEMPT_STATES else "0", attempt,
+             "1" if event.data.kind == "attempt.state" and current in
+             {"queued", "cancelled", "interrupted"} else "0"])
+        if not published:
+            raise RedisUnavailable("executor lost publication authority")
+
+    def acknowledge_owned(self, attempt_id, entry_id):
+        return bool(self.redis.eval(
+            ACKNOWLEDGE_OWNED,
+            [self._key("lease", attempt_id), v1.redis_key("dispatch", self.relationship_id),
+             _index(self.relationship_id, "progress", attempt_id),
+             _index(self.relationship_id, "envelope", attempt_id)],
+            [self._owners.get(attempt_id, ""), v1.REDIS_GROUP, entry_id,
+             v1.RETENTION_SECONDS]))
 
     def acknowledge(self, entry_id: str) -> None:
         self.redis.xack(v1.redis_key("dispatch", self.relationship_id),

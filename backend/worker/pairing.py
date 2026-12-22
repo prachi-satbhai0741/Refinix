@@ -36,6 +36,7 @@ import os
 import secrets
 import tempfile
 import threading
+from contextlib import contextmanager
 import time
 from pathlib import Path
 
@@ -94,6 +95,34 @@ def normalise_fingerprint(value: str) -> str:
     return ":".join(cleaned[i:i + 2] for i in range(0, len(cleaned), 2))
 
 
+@contextmanager
+def process_lock(path: Path, timeout: float = 5.0):
+    """An OS-released lock shared by all processes using one durable store."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    until = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= until:
+                    raise TimeoutError("durable store lock unavailable")
+                time.sleep(0.02)
+        yield
+    finally:
+        # Closing the descriptor releases either platform's lock, including
+        # on exceptions. Never unlink the lock file (another writer may hold it).
+        os.close(fd)
+
+
 class PairingStore:
     """The worker's pairing state: open codes, relationship hashes, fence epoch.
 
@@ -113,13 +142,15 @@ class PairingStore:
         try:
             with open(self.path, encoding="utf-8") as handle:
                 state = json.load(handle)
-        except (OSError, ValueError):
-            return {"codes": {}, "relationships": {}, "epoch": 0}
+        except FileNotFoundError:
+            state = {}
         if not isinstance(state, dict):
-            return {"codes": {}, "relationships": {}, "epoch": 0}
+            raise ValueError("invalid pairing state")
         state.setdefault("codes", {})
         state.setdefault("relationships", {})
         state.setdefault("epoch", 0)
+        state.setdefault("pending_revocations", [])
+        state.setdefault("revoked_relationships", [])
         return state
 
     def _save(self) -> None:
@@ -137,12 +168,24 @@ class PairingStore:
                 out.flush()
                 os.fsync(out.fileno())
             os.replace(temporary, self.path)
+            if os.name != "nt":
+                directory = os.open(self.path.parent, os.O_RDONLY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
         except BaseException:
             try:
                 os.unlink(temporary)
             except OSError:
                 pass
             raise
+
+    @contextmanager
+    def _transaction(self):
+        with self._lock, process_lock(self.path.with_name(self.path.name + ".lock")):
+            self._state = self._load()
+            yield
 
     # -------------------------------------------------------------- codes ---
 
@@ -152,7 +195,7 @@ class PairingStore:
         The caller — a host-side command run by the operator — is the only place
         the plaintext exists. Nothing here logs it, and only its hash is stored.
         """
-        with self._lock:
+        with self._transaction():
             self._expire_codes()
             if len(self._state["codes"]) >= MAX_OPEN_CODES:
                 raise PairingError(
@@ -172,7 +215,7 @@ class PairingStore:
             if value.get("expires_at", 0) > now}
 
     def open_code_count(self) -> int:
-        with self._lock:
+        with self._transaction():
             self._expire_codes()
             return len(self._state["codes"])
 
@@ -187,10 +230,7 @@ class PairingStore:
         """
         if not isinstance(code, str) or not code:
             raise PairingError("invalid_request", "a pairing code is required")
-        with self._lock:
-            # The host CLI and worker API are separate processes sharing this
-            # file. Reload so a code minted after the API started is visible.
-            self._state = self._load()
+        with self._transaction():
             self._expire_codes()
             matched = None
             for stored, record in list(self._state["codes"].items()):
@@ -202,7 +242,8 @@ class PairingStore:
                                    "this pairing code is unknown, expired or already used")
             # Consumed first. A later failure must not leave it redeemable.
             del self._state["codes"][matched]
-            if relationship_id in self._state["relationships"]:
+            if (relationship_id in self._state["relationships"]
+                    or relationship_id in self._state["revoked_relationships"]):
                 self._save()
                 raise PairingError("idempotency_conflict",
                                    "this relationship identifier is already paired")
@@ -234,7 +275,7 @@ class PairingStore:
                               "unknown, revoked or invalid worker credential")
         if not isinstance(credential, str) or not credential:
             raise denied
-        with self._lock:
+        with self._transaction():
             record = self._state["relationships"].get(relationship_id)
             if record is None:
                 raise denied
@@ -250,25 +291,37 @@ class PairingStore:
         eventual: an attempt admitted under the old epoch is now stale, and the
         executor stops it with a typed reason instead of finishing quietly.
         """
-        with self._lock:
+        with self._transaction():
             if relationship_id not in self._state["relationships"]:
                 return False
             del self._state["relationships"][relationship_id]
             self._state["epoch"] += 1
+            self._state["pending_revocations"].append(relationship_id)
+            self._state["revoked_relationships"].append(relationship_id)
             self._save()
             return True
 
+    def pending_revocations(self) -> list[str]:
+        with self._transaction():
+            return list(self._state["pending_revocations"])
+
+    def acknowledge_revocation(self, relationship_id: str) -> None:
+        with self._transaction():
+            if relationship_id in self._state["pending_revocations"]:
+                self._state["pending_revocations"].remove(relationship_id)
+                self._save()
+
     def is_active(self, relationship_id: str) -> bool:
-        with self._lock:
+        with self._transaction():
             return relationship_id in self._state["relationships"]
 
     def epoch(self) -> int:
-        with self._lock:
+        with self._transaction():
             return int(self._state["epoch"])
 
     def relationships(self) -> dict[str, dict]:
         """Non-secret metadata only. The salt and hash never leave this module."""
-        with self._lock:
+        with self._transaction():
             return {
                 key: {"workspace_id": value["workspace_id"],
                       "paired_at": value["paired_at"], "epoch": value["epoch"]}

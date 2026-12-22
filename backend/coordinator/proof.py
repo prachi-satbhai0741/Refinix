@@ -223,8 +223,9 @@ def attempt_proof(*, workspace_id: str, job_id: str, attempt: dict,
                 else "unavailable — no model manifest was recorded"),
             "pod": SOURCE_KUBERNETES if pod else (
                 "unavailable — the Kubernetes API reported no container status"
-                if is_validation else
-                "not applicable — this attempt ran on the coordinator"),
+                if is_validation and remote else
+                "unavailable — no Pod evidence recorded for this worker inference"
+                if remote else "not applicable — this attempt ran on the coordinator"),
             "validation": source or VALIDATION_UNAVAILABLE_NOTE,
             "artifacts": SOURCE_SQLITE,
             "citations": SOURCE_SQLITE,

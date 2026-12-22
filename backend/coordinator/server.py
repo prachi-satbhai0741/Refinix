@@ -1514,6 +1514,17 @@ class Coordinator:
             with self._cancel_lock:
                 self._cancelled.add(job_id)
 
+        # Persist the request independently of any worker acknowledgement.
+        active = self.conn.execute(
+            "SELECT a.attempt_id, a.metrics_json FROM jobs j JOIN attempts a "
+            "ON j.active_attempt_id=a.attempt_id WHERE j.job_id=? "
+            "AND a.relationship_id IS NOT NULL AND a.state IN ('queued','running','validating')",
+            (job_id,)).fetchone()
+        if active:
+            metrics = json.loads(active["metrics_json"] or "{}")
+            db.set_attempt_metrics(self.conn, active["attempt_id"],
+                                   {**metrics, "cancel_requested": True})
+
     def is_cancelled(self, job_id: str) -> bool:
         with self._cancel_lock:
             return job_id in self._cancelled
@@ -3435,15 +3446,16 @@ class Coordinator:
     def revoke_pairing(self, relationship_id: str) -> dict:
         """Revoke locally whatever the worker says.
 
-        The remote delete is attempted first so the worker drops its hash, but a
-        worker that is switched off must not be able to keep a relationship
-        alive on this side: the local revocation and the Keychain deletion run
-        regardless, and the attempts in flight are fenced.
+        Fence local writes before contacting the peer. The captured relationship
+        still identifies the credential needed for the remote deletion.
         """
         relationship = db.get_relationship(self.conn, relationship_id,
                                            self.workspace_id)
         if relationship is None:
             raise RequestError("unknown relationship", 404)
+        with db.LOCK:
+            db.revoke_relationship(self.conn, relationship_id, self.workspace_id)
+            fenced = db.fence_relationship_attempts(self.conn, relationship_id, self.node_id)
         reached = False
         try:
             client = self.worker_client(relationship)
@@ -3457,9 +3469,6 @@ class Coordinator:
         except Exception:                              # noqa: BLE001
             reached = False
         pairing.delete_credential(relationship_id)
-        db.revoke_relationship(self.conn, relationship_id, self.workspace_id)
-        fenced = db.fence_relationship_attempts(self.conn, relationship_id,
-                                                self.node_id)
         return {"relationship_id": relationship_id, "worker_notified": reached,
                 "attempts_fenced": len(fenced)}
 
@@ -3503,18 +3512,10 @@ class Coordinator:
 
         local_profile, local_request = compatible_local()
         if relationship is None or relationship["state"] != "paired":
-            # Revoked between choosing the route and dispatching. Fall back
-            # rather than dereferencing a row that is no longer there.
-            if local_profile is None:
-                self._stop(job_id, attempt_id, "failed", "running", {
-                    "code": "incompatible_profile",
-                    "message": "the pairing was revoked and no local profile can preserve the requested semantics",
-                    "retryable": True})
-                return True, attempt_id, remote_profile, inference
-            local = self._fallback(
-                job_id, attempt_id, "the pairing was revoked before dispatch",
-                local_profile, local_request)
-            return False, local, local_profile, local_request
+            # Never revive a fenced job by opening a local replacement.
+            with db.LOCK:
+                db.fence_relationship_attempts(self.conn, route.relationship_id, self.node_id)
+            return True, attempt_id, remote_profile, inference
         try:
             envelope = dispatch.build_envelope(
                 job=job, attempt_id=attempt_id, step_id=step, route=route,
@@ -3554,90 +3555,99 @@ class Coordinator:
                 "retryable": False})
             return True, attempt_id, remote_profile, inference
         except (dispatch.DispatchUnavailable, pairing.PairingError) as exc:
-            # Truthful fallback: the worker could not take the work, so this
-            # runs locally and the record says so.
-            if local_profile is None:
-                db.set_attempt_metrics(self.conn, attempt_id, {
-                    "requested_profile_id": inference.profile_id,
-                    "actual_profile_id": None, "route": "remote",
-                    "refusal_reason": str(exc)[:256]})
-                self._stop(job_id, attempt_id, "failed", "running", {
-                    "code": "unavailable",
-                    "message": ("the worker refused and no local profile can preserve "
-                                f"the requested semantics: {exc}")[:256],
-                    "retryable": True})
-                return True, attempt_id, remote_profile, inference
-            local = self._fallback(
-                job_id, attempt_id, str(exc), local_profile, local_request)
-            return False, local, local_profile, local_request
+            with db.LOCK:
+                if not db.remote_attempt_open(self.conn, job_id, attempt_id):
+                    return True, attempt_id, remote_profile, inference
+                if self.is_cancelled(job_id):
+                    self._stop(job_id, attempt_id, "cancelled", "running", {
+                        "code": "cancelled_by_user", "message": "Cancelled before fallback.",
+                        "retryable": True})
+                    return True, attempt_id, remote_profile, inference
+                # Truthful fallback: the worker could not take the work, so this
+                # runs locally and the record says so.
+                if local_profile is None:
+                    db.set_attempt_metrics(self.conn, attempt_id, {
+                        "requested_profile_id": inference.profile_id,
+                        "actual_profile_id": None, "route": "remote",
+                        "refusal_reason": str(exc)[:256]})
+                    self._stop(job_id, attempt_id, "failed", "running", {
+                        "code": "unavailable",
+                        "message": ("the worker refused and no local profile can preserve "
+                                    f"the requested semantics: {exc}")[:256],
+                        "retryable": True})
+                    return True, attempt_id, remote_profile, inference
+                local = self._fallback(
+                    job_id, attempt_id, str(exc), local_profile, local_request)
+                return False, local, local_profile, local_request
 
         collected = []
 
+        @db.serialized
         def keep(event):
+            if not db.remote_attempt_open(self.conn, job_id, attempt_id):
+                return
             if event.data.kind == "output.delta":
                 collected.append(event.data.text)
                 db.append_output(self.conn, attempt_id, event.data.text)
                 self._emit(job_id, attempt_id,
                            {"kind": "output.delta", "text": event.data.text})
 
-        def cancelling() -> bool:
-            if not (self.is_cancelled(job_id) or self.stopping.is_set()):
-                return False
-            try:
-                # Reaches the worker API, which sets the Redis cancellation key
-                # the executor polls. Both boundaries, one call.
-                client.cancel(job_id, attempt_id)
-            except Exception:                          # noqa: BLE001
-                pass
-            return True
+        outcome = dispatch.consume(
+            client, envelope, on_event=keep,
+            should_cancel=lambda: self.is_cancelled(job_id) or self.stopping.is_set()
+            or not db.remote_attempt_open(self.conn, job_id, attempt_id))
 
-        outcome = dispatch.consume(client, envelope, on_event=keep,
-                                   should_cancel=cancelling)
-
-        if outcome.state == "completed":
-            observed = outcome.metrics or {}
-            if (observed.get("requested_profile_id") != inference.profile_id
-                    or observed.get("actual_profile_id") != remote_profile.profile_id
-                    or observed.get("context_window") != inference.context_window_tokens
-                    or observed.get("output_token_limit")
-                    != inference.output_allowance_tokens
-                    or observed.get("reasoning") != inference.reasoning
-                    or observed.get("decoder") != inference.decoder):
-                db.set_attempt_metrics(self.conn, attempt_id, {
-                    **observed, "route": "remote",
-                    "refusal_reason": "worker metrics did not match requested semantics"})
-                self._stop(job_id, attempt_id, "failed", "running", {
-                    "code": "incompatible_profile",
-                    "message": "the worker did not prove the requested inference semantics",
-                    "retryable": True})
+        with db.LOCK:
+            if not db.remote_attempt_open(self.conn, job_id, attempt_id):
                 return True, attempt_id, remote_profile, inference
-            observed["route"] = "remote"
-            db.set_attempt_actual_profile(
-                self.conn, attempt_id, remote_profile.model_dump())
-            db.set_attempt_state(self.conn, attempt_id, "validating",
-                                 runtime_ms=outcome.runtime_ms,
-                                 queue_ms=outcome.queue_ms, metrics=observed)
-            self._emit(job_id, attempt_id, {"kind": "attempt.state",
-                                            "previous": "running",
-                                            "current": "validating"})
-            self._advance_job(job_id, "validating", "running")
-            answer = "".join(collected)
-            db.add_message(self.conn, chat_id, "assistant", answer, job_id=job_id)
-            db.set_attempt_state(self.conn, attempt_id, "completed")
-            self._emit(job_id, attempt_id, {"kind": "attempt.state",
-                                            "previous": "validating",
-                                            "current": "completed"})
-            self._advance_job(job_id, "completed", "validating")
+            if self.is_cancelled(job_id) and outcome.state == "completed":
+                outcome.state = "cancelled"
+                outcome.failure = {"code": "cancelled_by_user", "retryable": True,
+                                   "message": "Cancelled locally before saving the worker reply."}
+            if outcome.state == "completed":
+                observed = outcome.metrics or {}
+                if (observed.get("requested_profile_id") != inference.profile_id
+                        or observed.get("actual_profile_id") != remote_profile.profile_id
+                        or observed.get("context_window") != inference.context_window_tokens
+                        or observed.get("output_token_limit")
+                        != inference.output_allowance_tokens
+                        or observed.get("reasoning") != inference.reasoning
+                        or observed.get("decoder") != inference.decoder):
+                    db.set_attempt_metrics(self.conn, attempt_id, {
+                        **observed, "route": "remote",
+                        "refusal_reason": "worker metrics did not match requested semantics"})
+                    self._stop(job_id, attempt_id, "failed", "running", {
+                        "code": "incompatible_profile",
+                        "message": "the worker did not prove the requested inference semantics",
+                        "retryable": True})
+                    return True, attempt_id, remote_profile, inference
+                observed["route"] = "remote"
+                db.set_attempt_actual_profile(
+                    self.conn, attempt_id, remote_profile.model_dump())
+                db.set_attempt_state(self.conn, attempt_id, "validating",
+                                     runtime_ms=outcome.runtime_ms,
+                                     queue_ms=outcome.queue_ms, metrics=observed)
+                self._emit(job_id, attempt_id, {"kind": "attempt.state",
+                                                "previous": "running",
+                                                "current": "validating"})
+                self._advance_job(job_id, "validating", "running")
+                answer = "".join(collected)
+                db.add_message(self.conn, chat_id, "assistant", answer, job_id=job_id)
+                db.set_attempt_state(self.conn, attempt_id, "completed")
+                self._emit(job_id, attempt_id, {"kind": "attempt.state",
+                                                "previous": "validating",
+                                                "current": "completed"})
+                self._advance_job(job_id, "completed", "validating")
+                return True, attempt_id, remote_profile, inference
+            if outcome.state == "cancelled":
+                self._stop(job_id, attempt_id, "cancelled", "running", outcome.failure)
+                return True, attempt_id, remote_profile, inference
+            # interrupted or failed: the workspace and history stay usable, and the
+            # partial text that did arrive is already persisted. This is worker or
+            # cluster loss, not a reason to silently re-run the same request.
+            self._stop(job_id, attempt_id, "failed" if outcome.state == "failed"
+                       else "interrupted", "running", outcome.failure)
             return True, attempt_id, remote_profile, inference
-        if outcome.state == "cancelled":
-            self._stop(job_id, attempt_id, "cancelled", "running", outcome.failure)
-            return True, attempt_id, remote_profile, inference
-        # interrupted or failed: the workspace and history stay usable, and the
-        # partial text that did arrive is already persisted. This is worker or
-        # cluster loss, not a reason to silently re-run the same request.
-        self._stop(job_id, attempt_id, "failed" if outcome.state == "failed"
-                   else "interrupted", "running", outcome.failure)
-        return True, attempt_id, remote_profile, inference
 
     def _fallback(self, job_id, attempt_id, detail: str,
                   profile: v1.ExecutionProfile,

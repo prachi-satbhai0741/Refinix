@@ -250,6 +250,58 @@ class TestValidationSandbox(unittest.TestCase):
             with self.subTest(value=forbidden):
                 self.assertNotIn(forbidden, egress)
 
+    def test_union_of_egress_permissions_excludes_validation_pods(self):
+        worker = {"allow-dns", "worker-egress", "worker-egress-runtime"}
+        checks = (
+            ({"app": "aegisforge-validation"}, set()),
+            ({"app": "aegisforge-worker", "component": "api"}, worker),
+            ({"app": "aegisforge-worker", "component": "executor"},
+             worker | {"executor-egress-kubernetes"}),
+            ({"app": "netcheck-unlabelled"}, {"allow-dns"}),
+            ({"app": "netcheck-pod-network"}, {"allow-dns"}),
+            ({}, set()),
+        )
+        for pod_labels, expected in checks:
+            with self.subTest(labels=pod_labels):
+                matching = set()
+                for _, kind, name, text in documents():
+                    if kind != "NetworkPolicy":
+                        continue
+                    text = commands(text)
+                    if not re.search(r"^  egress:(?! *\[\])", text, re.M):
+                        continue
+                    selector = text.split("  podSelector:", 1)[1].split(
+                        "  policyTypes:", 1)[0].strip()
+                    if selector == "{}":
+                        matching.add(name)
+                    elif selector.startswith("matchLabels:"):
+                        labels = dict(re.findall(r"^\s+(\S+): (\S+)$", selector, re.M))
+                        if labels.items() <= pod_labels.items():
+                            matching.add(name)
+                    else:
+                        match = re.fullmatch(
+                            r"matchExpressions:\s+- key: app\s+operator: In\s+values: \[([^]]+)\]",
+                            selector)
+                        self.assertIsNotNone(match, f"{name}: unhandled selector {selector}")
+                        if pod_labels.get("app") in match[1].split(", "):
+                            matching.add(name)
+                self.assertEqual(matching, expected)
+
+    def test_defaulted_job_admission_keeps_generated_identity_exact(self):
+        policy = self.admission()
+        for required in (
+                "object.metadata.labels.size() == 2",
+                "object.spec.manualSelector == false",
+                "object.spec.selector.matchLabels.size() == 1",
+                "object.spec.selector.matchExpressions.size() == 0",
+                "object.spec.template.metadata.labels.size() == 6",
+                "object.spec.template.metadata.labels['batch.kubernetes.io/controller-uid'] ==",
+                "object.spec.template.metadata.labels['controller-uid'] == object.metadata.uid",
+                "object.spec.template.metadata.labels['batch.kubernetes.io/job-name'] ==",
+                "object.spec.template.metadata.labels['job-name'] == object.metadata.name"):
+            with self.subTest(required=required):
+                self.assertIn(required, policy)
+
     def test_the_validation_pod_accepts_no_ingress(self):
         self.assertRegex(self.policy("validation-ingress"), r"ingress:\s*\[\]")
 
