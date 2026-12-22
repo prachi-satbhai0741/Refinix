@@ -417,20 +417,27 @@ OUTCOMES = {
 def covers_run(record: dict, *, lane: str, old: Path, bundle: Path,
                old_version: str, new_version: str) -> bool:
     """The hosted summary requires all journeys against this run's inputs."""
+    if not isinstance(record, dict):
+        return False
     checks = record.get("checks")
     if not isinstance(checks, list) or not all(
-            isinstance(item, dict) and item.get("passed") is True for item in checks):
+            isinstance(item, dict) and item.get("passed") is True
+            and item.get("skipped", False) is False for item in checks):
         return False
     observed = [item.get("check") for item in checks]
     if any(observed.count(check) != 1 for check in OUTCOMES.values()):
         return False
     names = record.get("journeys")
+    try:
+        artifacts = inputs(old, bundle)
+    except OSError:
+        return False
     return (record.get("kind") == "update-journey" and record.get("lane") == lane
             and record.get("passed") is True and record.get("complete") is True
             and isinstance(names, list) and len(names) == len(JOURNEYS)
             and all(name in names for name in JOURNEYS)
             and record.get("old") == old_version and record.get("new") == new_version
-            and record.get("inputs") == inputs(old, bundle))
+            and record.get("inputs") == artifacts)
 
 
 def main(argv=None) -> int:
@@ -455,7 +462,7 @@ def main(argv=None) -> int:
         parser.error(str(exc))
     if old.channel != new.channel or old.key >= new.key or len(set(selected)) != len(selected):
         parser.error("use distinct journeys and increasing versions on the same channel")
-    if args.report.exists():
+    if args.report.exists() or args.report.is_symlink():
         parser.error("choose a fresh report path to preserve earlier evidence")
     artifacts = inputs(args.old, args.new_bundle)
     report = Report()
@@ -513,6 +520,7 @@ def main(argv=None) -> int:
                                                               os.environ.get("ImageVersion"))))},
               "checks": report.checks,
               "passed": bool(report.checks) and all(c["passed"] for c in report.checks)}
+    args.report.parent.mkdir(parents=True, exist_ok=True)
     with args.report.open("x", encoding="utf-8") as output:
         json.dump(record, output, indent=2)
         output.write("\n")

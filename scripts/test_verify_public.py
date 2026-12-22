@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import sys
 import tempfile
 import threading
 import time
@@ -274,6 +275,33 @@ class TestPublicVersion(unittest.TestCase):
             self.assertFalse(record["passed"])
             self.assertIn("bytes changed", record["checks"][-1]["observed"])
 
+    def test_windows_qualifier_records_removed_setup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            setup, output = Path(folder) / "setup.exe", Path(folder) / "observed.json"
+            setup.write_bytes(b"original")
+            before = qualification_record.artifact_bytes(setup)
+
+            def remove(report, path, manifest, work):
+                path.unlink()
+                for name in qualification_record.REQUIRED["windows-x64"]:
+                    report.record(name, True, "simulated")
+                return {"version": "0.1.0", "source_commit": "a" * 40,
+                        "shared_snapshot_digest": "b" * 64}
+
+            with patch.object(qualify_windows.sys, "platform", "win32"), \
+                    patch.dict(os.environ, REFINIX_QUALIFY_DISPOSABLE="1"), \
+                    patch.object(qualify_windows, "host", return_value={"platform": "Windows"}), \
+                    patch.object(qualify_windows, "qualify", side_effect=remove), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                result = qualify_windows.main(["--setup", str(setup), "--report", str(output),
+                                               "--commit-tested", "a" * 40])
+            self.assertEqual(result, 1)
+            record = json.loads(output.read_text())
+            self.assertFalse(record["passed"])
+            self.assertFalse(record["checks"][-1]["passed"])
+            self.assertEqual(record["checks"][-1]["check"], "setup remained unchanged during qualification")
+            self.assertEqual(record["packages"][0]["sha256"], before["sha256"])
+
     def test_macos_floor_refuses_changed_zip_with_the_same_embedded_identity(self):
         import zipfile
         with tempfile.TemporaryDirectory() as folder:
@@ -307,6 +335,73 @@ class TestPublicVersion(unittest.TestCase):
                 write_zip(b"changed")
                 self.assertEqual(qualify_macos.main(floor_args), 1)
                 self.assertEqual(native.call_count, 2)
+
+    def test_macos_public_floor_and_removed_package(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            dmg, archive_path = base / "app.dmg", base / "app.zip"
+            dmg.write_bytes(b"dmg")
+            archive_path.write_bytes(b"zip")
+            identity = {"version": "0.1.0-beta.1", "lane": "macos-arm64", "source_commit": "c" * 40,
+                        "shared_snapshot_digest": "a" * 64}
+            first, floor = base / "first.json", base / "floor.json"
+            args = ["--dmg", str(dmg), "--zip", str(archive_path), "--commit-tested", "d" * 40,
+                    "--expect-version", identity["version"]]
+
+            def qualify(report, *args):
+                for name in qualification_record.REQUIRED["macos-arm64"]:
+                    if (name == qualify_macos.FLOOR_CHECK) == args[-1]:
+                        report.record(name, True, "simulated")
+
+            def remove(report, *args):
+                qualify(report, *args)
+                dmg.unlink()
+
+            with patch.object(qualify_macos.sys, "platform", "darwin"), \
+                    patch.dict(os.environ, REFINIX_QUALIFY_DISPOSABLE="1"), \
+                    patch.object(qualify_macos, "packaged_identity", return_value=identity), \
+                    patch.object(qualify_macos, "qualify", side_effect=qualify) as native, \
+                    patch.object(qualify_macos, "host", return_value={"macos": "15.0"}), \
+                    patch.object(qualify_macos.subprocess, "run"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(qualify_macos.main(args + ["--report", str(first)]), 0)
+                floor_args = args + ["--floor", "--merge", str(first), "--report", str(floor)]
+                self.assertEqual(qualify_macos.main(floor_args), 0)
+                self.assertTrue(json.loads(floor.read_text())["passed"])
+                native.side_effect = remove
+                self.assertEqual(qualify_macos.main(floor_args), 1)
+                record = json.loads(floor.read_text())
+                self.assertFalse(record["passed"])
+                self.assertEqual(record["checks"][-1]["check"],
+                                 "packages remained unchanged during qualification")
+
+    def test_deb_real_qualification_preserves_both_install_diagnostics(self):
+        # These Linux-only imports are harmless stubs on a non-POSIX test host.
+        platform_modules = {name: Mock() for name in ("pwd", "fcntl") if name not in sys.modules}
+        with patch.dict(sys.modules, platform_modules):
+            import desktop
+            from desktop import install_check
+            from scripts import qualify_deb
+
+            with tempfile.TemporaryDirectory() as folder:
+                report = qualify_deb.Report()
+                installed = {"version": "0.1.0"}
+                expected = {"version": "0.2.0"}
+                command = SimpleNamespace(returncode=0, stdout="", stderr="")
+                account = SimpleNamespace(pw_dir=folder, pw_uid=1000, pw_gid=1000)
+                with patch.object(desktop, "deb_root", SimpleNamespace(ALLOWED_FIELDS=()), create=True), \
+                        patch.object(qualify_deb, "run", return_value=command), \
+                        patch.object(qualify_deb, "qa_account", return_value=account), \
+                        patch.object(install_check, "installed_identity", return_value=installed), \
+                        patch.object(install_check, "completeness_problem", return_value="missing executable"), \
+                        patch.object(qualify_package_launch, "launch_check", return_value={
+                            "check": "launch", "passed": True, "observed": "simulated"}), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    qualify_deb.qualify_real(report, Path(folder) / "app.deb", expected)
+                check = next(c for c in report.checks if c["check"] == "installed tree matches its file list")
+                self.assertFalse(check["passed"])
+                self.assertIn("missing executable", check["observed"])
+                self.assertIn("installed build identity differs from the package manifest", check["observed"])
 
 
 class TestPublicVerifier(unittest.TestCase):

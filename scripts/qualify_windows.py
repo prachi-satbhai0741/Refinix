@@ -145,9 +145,17 @@ def main(argv=None) -> int:
         report.record("package is the requested public version",
                       identity.get("version") == args.expect_version,
                       {"expected": args.expect_version, "observed": identity.get("version")})
-    package = qualification_record.package_entry(args.setup, identity=identity)
-    if any(package[key] != value for key, value in before.items()):
-        report.record("setup remained unchanged during qualification", False, "bytes changed")
+    try:
+        package = qualification_record.package_entry(args.setup, identity=identity)
+        if any(package[key] != value for key, value in before.items()):
+            report.record("setup remained unchanged during qualification", False, "bytes changed")
+    except OSError as exc:
+        report.record("setup remained unchanged during qualification", False, str(exc))
+        package = {**before,
+                   "embedded_identity_sha256": qualification_record.canonical_digest(identity),
+                   "version": identity.get("version"),
+                   "source_commit": identity.get("source_commit"),
+                   "shared_snapshot_digest": identity.get("shared_snapshot_digest")}
     record = qualification_record.build(
         lane="windows-x64", host=host(),
         packages=[package],

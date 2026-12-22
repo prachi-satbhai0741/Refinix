@@ -315,6 +315,31 @@ class TestRecordFormat(unittest.TestCase):
                 qualify_macos.partial_checks(earlier, changed, COMMIT)
         with self.assertRaises(qualification_record.QualificationError):
             qualify_macos.partial_checks(earlier, packages, "d" * 40)
+        public = {**earlier, "kind": qualification_record.PUBLIC_VERIFICATION_KIND}
+        self.assertEqual(qualify_macos.partial_checks(public, packages, COMMIT,
+                                                      public_verification=True), earlier["checks"])
+        for record, public_verification in ((public, False), (earlier, True)):
+            with self.assertRaises(qualification_record.QualificationError):
+                qualify_macos.partial_checks(record, packages, COMMIT,
+                                             public_verification=public_verification)
+        first, *rest = earlier["checks"]
+        malformed = ([{**first, "skipped": True}, *rest],
+                     [{**first, "skipped": 0}, *rest],
+                     [{k: v for k, v in first.items() if k != "observed"}, *rest],
+                     [first, first, *rest])
+        for checks in malformed:
+            with self.subTest(checks=checks), self.assertRaises(qualification_record.QualificationError):
+                qualify_macos.partial_checks({**earlier, "checks": checks}, packages, COMMIT)
+
+    def test_staging_refuses_duplicate_manifest_keys(self):
+        from scripts import update_repository
+        with tempfile.TemporaryDirectory() as folder:
+            artifact = Path(folder) / "setup.exe"
+            artifact.write_bytes(b"fixture")
+            Path(f"{artifact}.manifest.json").write_text(
+                '{"lane":"windows-x64","lane":"linux-x64"}', encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "duplicate JSON key"):
+                update_repository._package_from_record(artifact)
 
     def test_a_record_passes_only_with_every_required_check_passed(self):
         names = qualification_record.REQUIRED["windows-x64"]

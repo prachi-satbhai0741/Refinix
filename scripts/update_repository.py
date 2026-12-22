@@ -320,7 +320,11 @@ def _package_from_record(path: Path, fixture: bool = False) -> dict:
     when it offers Install and restart, carry its lane's native qualification
     record beside it, bound to these exact bytes.
     """
-    manifest = json.loads(Path(f"{path}.manifest.json").read_text(encoding="utf-8"))
+    from scripts import qualification_record
+    try:
+        manifest = qualification_record.read(Path(f"{path}.manifest.json"))
+    except qualification_record.QualificationError as exc:
+        raise SystemExit(f"{path.name}: invalid manifest ({exc})") from exc
     identity = manifest["embedded_identity"]
     if _sha256_file(path) != manifest["sha256"]:
         raise SystemExit(f"{path.name} does not match its manifest")
@@ -335,7 +339,6 @@ def _package_from_record(path: Path, fixture: bool = False) -> dict:
             raise SystemExit(f"{path.name} is a private test build (--scratch); it is "
                              "never staged")
         if identity.get("install_capability") in ("provisional", "qualified"):
-            from scripts import qualification_record
             report = Path(path).parent / qualification_record.REPORT_NAME[manifest["lane"]]
             try:
                 qualification_record.check(report, manifest["lane"], Path(path), manifest)

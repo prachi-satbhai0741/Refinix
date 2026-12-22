@@ -501,7 +501,8 @@ def qualify_real(report: Report, deb: Path, expected_identity: dict):
         identity = install_check.installed_identity(PREFIX) or {}
         problem = install_check.completeness_problem(PREFIX, identity.get("version", "?"))
         if not expected_identity or identity != expected_identity:
-            problem = "installed build identity differs from the package manifest"
+            mismatch = "installed build identity differs from the package manifest"
+            problem = f"{problem}; {mismatch}" if problem else mismatch
         report.record("installed tree matches its file list", problem is None, problem)
         refused = run([str(PREFIX / "Refinix"), "--deb-admit", "/tmp/nothing"],
                       env={"PATH": "/usr/bin:/bin"})
@@ -536,8 +537,12 @@ def main(argv=None) -> int:
         return 2
     from scripts import qualification_record
     if args.real:
-        manifest = qualification_record.read(Path(f"{args.real}.manifest.json"))
-        original = qualification_record.package_entry(args.real, manifest)
+        try:
+            manifest = qualification_record.read(Path(f"{args.real}.manifest.json"))
+            original = qualification_record.package_entry(args.real, manifest)
+        except (OSError, qualification_record.QualificationError, KeyError, AttributeError) as exc:
+            print(f"qualification refused: {exc}", file=sys.stderr)
+            return 1
     report = Report()
     host = {"os_release": Path("/etc/os-release").read_text(errors="replace"),
             "kernel": platform.release(), "dpkg": run(["dpkg", "--version"]).stdout

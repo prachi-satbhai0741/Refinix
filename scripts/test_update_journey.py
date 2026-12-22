@@ -51,22 +51,27 @@ class TestJourneyEvidence(unittest.TestCase):
             with self.assertRaises(ValueError):
                 journey.seed(1)
 
-    def simulate(self, *, selected=(), mutate=False):
+    def simulate(self, *, selected=(), mutate=False, report=None):
         def exercise(report, app, args):
             report.record(journey.OUTCOMES[app.data_root.name.removeprefix("data-")], True, "simulated")
             if mutate:
                 self.new.write_bytes(b"replacement")
 
-        report = self.root / "journey.json"
+        if report is None:
+            report = self.root / "journey.json"
         argv = ["--old", str(self.old), "--new-bundle", str(self.new), "--lane", self.args.lane,
                 "--old-version", self.args.old_version, "--new-version", self.args.new_version,
                 "--report", str(report), *selected]
         with patch.dict(os.environ, REFINIX_QUALIFY_DISPOSABLE="1", GITHUB_SHA="a" * 40), \
                 patch.dict(journey.JOURNEYS, dict.fromkeys(journey.JOURNEYS, exercise)), \
                 patch.object(journey.tempfile, "mkdtemp", return_value=str(self.root)), \
-                patch.object(journey, "install_old"), patch.object(journey, "stop_everything"), \
+                patch.object(journey, "install_old") as install, patch.object(journey, "stop_everything"), \
                 patch.object(journey, "installed_version", return_value=self.args.old_version):
-            result = journey.main(argv)
+            try:
+                result = journey.main(argv)
+            except SystemExit:
+                install.assert_not_called()
+                raise
         return result, json.loads(report.read_text(encoding="utf-8"))
 
     def test_prior_evidence_is_preserved(self):
@@ -76,6 +81,23 @@ class TestJourneyEvidence(unittest.TestCase):
             self.simulate()
         self.assertEqual(exc.exception.code, 2)
         self.assertEqual(path.read_bytes(), b"previous failed attempt")
+
+    def test_dangling_report_symlink_is_refused_before_install(self):
+        from fixtures.test_support import fixture_symlink
+        path = self.root / "journey.json"
+        target = self.root / "missing.json"
+        fixture_symlink(path, target)
+        with self.assertRaises(SystemExit) as exc:
+            self.simulate()
+        self.assertEqual(exc.exception.code, 2)
+        self.assertTrue(path.is_symlink())
+        self.assertFalse(target.exists())
+
+    def test_nested_report_directory_is_created(self):
+        report = self.root / "reports" / "nested" / "journey.json"
+        result, record = self.simulate(report=report)
+        self.assertEqual(result, 0)
+        self.assertTrue(record["complete"])
 
     def test_input_replacement_prevents_a_pass(self):
         result, record = self.simulate(mutate=True)
@@ -95,6 +117,17 @@ class TestJourneyEvidence(unittest.TestCase):
         self.assertEqual(record["inputs"], journey.inputs(self.old, self.new))
         params = dict(lane=self.args.lane, old=self.old, bundle=self.new,
                       old_version=self.args.old_version, new_version=self.args.new_version)
+        self.assertTrue(journey.covers_run(record, **params))
+        self.assertFalse(journey.covers_run([], **params))
+        for skipped in (True, 0, None, "false"):
+            with self.subTest(skipped=skipped):
+                record["checks"][0]["skipped"] = skipped
+                self.assertFalse(journey.covers_run(record, **params))
+        record["checks"][0]["skipped"] = False
+        self.assertTrue(journey.covers_run(record, **params))
+        self.new.unlink()
+        self.assertFalse(journey.covers_run(record, **params))
+        self.new.write_bytes(b"new bundle")
         self.assertTrue(journey.covers_run(record, **params))
         record["checks"].pop()
         self.assertFalse(journey.covers_run(record, **params))

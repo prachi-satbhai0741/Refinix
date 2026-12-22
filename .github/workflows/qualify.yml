@@ -237,7 +237,7 @@ jobs:
         run: |
           python - <<'PY'
           import os, pathlib
-          from scripts.qualification_record import REQUIRED, read
+          from scripts.qualification_record import QualificationError, REQUIRED, read
           from scripts.qualify_update_journey import covers_run
           folder = pathlib.Path(os.environ["Q"]) / "reports"
           lane = os.environ["LANE"]
@@ -251,7 +251,16 @@ jobs:
                   failed.append(name)
                   print(f"MISSING {name}")
                   continue
-              data = read(path)
+              try:
+                  data = read(path)
+              except QualificationError as exc:
+                  failed.append(name)
+                  print(f"FAILED {name}: {exc}")
+                  continue
+              if not isinstance(data, dict):
+                  failed.append(name)
+                  print(f"FAILED {name}: expected a report object")
+                  continue
               checks = data.get("checks") or []
               bad = [c["check"] for c in checks if c.get("passed") is not True]
               if name == "journey.json":
