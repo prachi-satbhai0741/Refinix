@@ -1501,7 +1501,6 @@ class Coordinator:
         return call
 
     @db.serialized
-    @db.serialized
     def request_cancel(self, job_id: str):
         row = self.conn.execute("SELECT state, task_type FROM jobs WHERE job_id=?", (job_id,)).fetchone()
         if not row:

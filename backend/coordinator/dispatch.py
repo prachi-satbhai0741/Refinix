@@ -275,6 +275,8 @@ class WorkerClient:
         self.fingerprint = fingerprint
         self.credential = credential
         self.timeout = timeout
+        self._stream_socket = None
+        self._stream_interrupted = False
         self._context = pairing.pinned_context(certificate_pem)
 
     def _connect(self, timeout: float | None = None) -> http.client.HTTPSConnection:
@@ -419,7 +421,7 @@ class WorkerClient:
         connection = self._connect(CONNECT_TIMEOUT)
         self._stream_socket = connection.sock
         try:
-            if getattr(self, "_stream_interrupted", False):
+            if self._stream_interrupted:
                 return
             connection.sock.settimeout(STREAM_TIMEOUT)
             connection.request(
@@ -448,7 +450,7 @@ class WorkerClient:
         # One client per dispatch. Wake a blocked readline on the SSE socket,
         # never the separate connection carrying the DELETE.
         self._stream_interrupted = True
-        sock = getattr(self, "_stream_socket", None)
+        sock = self._stream_socket
         if sock is not None:
             try:
                 sock.shutdown(socket.SHUT_RDWR)
@@ -462,6 +464,7 @@ class WorkerClient:
                                f"/v1/jobs/{job_id}?attempt_id={attempt_id}",
                                headers=self._headers())
             response = connection.getresponse()
+            response.read(4096)
             return response.status in (202, 204)
         except OSError as exc:
             raise DispatchUnavailable("the cancellation did not reach the worker") from exc

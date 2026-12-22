@@ -511,7 +511,8 @@ class TestStreamConsumption(unittest.TestCase):
         self.assertIn("unconfirmed", outcome.failure["message"])
 
     def test_interrupt_during_connect_does_not_wait_for_headers(self):
-        connection = FakeHttpConnection(status=200)
+        connection = FakeHttpConnection(
+            status=200, raise_in_request=AssertionError("unexpected SSE request"))
         client = client_with(connection)
 
         def connect(timeout):
@@ -622,14 +623,26 @@ class FakeResponse:
 
 def client_with(connection) -> dispatch.WorkerClient:
     """A WorkerClient whose transport is the fake, with the pin satisfied."""
-    client = dispatch.WorkerClient.__new__(dispatch.WorkerClient)
-    client.address, client.port = "192.168.1.20", 30443
-    client.fingerprint = pairing.fingerprint_of(b"the-real-worker-certificate")
-    client.credential = "credential"
-    client.timeout = 1.0
-    client._context = None
+    with patch.object(pairing, "pinned_context", return_value=None):
+        client = dispatch.WorkerClient(
+            address="192.168.1.20", port=30443,
+            fingerprint=pairing.fingerprint_of(b"the-real-worker-certificate"),
+            certificate_pem="", credential="credential", timeout=1.0)
     client._connect = lambda timeout=None: connection
     return client
+
+
+class TestCancelResponse(unittest.TestCase):
+    def test_accepted_cancellation_reads_bounded_body_and_closes_connection(self):
+        for status, payload in ((202, b'{"accepted": true}'), (204, b"")):
+            with self.subTest(status=status):
+                connection = FakeHttpConnection(status=status, payload=payload)
+                response = connection.getresponse()
+                with patch.object(connection, "getresponse", return_value=response), \
+                        patch.object(response, "read", wraps=response.read) as read:
+                    self.assertTrue(client_with(connection).cancel("job", "attempt"))
+                read.assert_called_once_with(4096)
+                self.assertTrue(connection.closed)
 
 
 class TestSubmitAmbiguity(unittest.TestCase):
