@@ -130,7 +130,8 @@ def main(argv=None) -> int:
               "REFINIX_QUALIFY_DISPOSABLE=1", file=sys.stderr)
         return 2
     beside = Path(f"{args.setup}.manifest.json")
-    manifest = json.loads(beside.read_text(encoding="utf-8")) if beside.is_file() else None
+    manifest = qualification_record.read(beside) if beside.is_file() else None
+    before = qualification_record.artifact_bytes(args.setup)
     report = Report()
     work = Path(tempfile.mkdtemp(prefix="refinix-qualify-"))
     identity = (manifest or {}).get("embedded_identity") or {}
@@ -144,10 +145,14 @@ def main(argv=None) -> int:
         report.record("package is the requested public version",
                       identity.get("version") == args.expect_version,
                       {"expected": args.expect_version, "observed": identity.get("version")})
+    package = qualification_record.package_entry(args.setup, identity=identity)
+    if any(package[key] != value for key, value in before.items()):
+        report.record("setup remained unchanged during qualification", False, "bytes changed")
     record = qualification_record.build(
         lane="windows-x64", host=host(),
-        packages=[qualification_record.package_entry(args.setup, identity=identity)],
-        checks=report.checks, commit_tested=args.commit_tested)
+        packages=[package],
+        checks=report.checks, commit_tested=args.commit_tested,
+        public_verification=args.expect_version is not None)
     args.report.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     print(f"{'all passed' if record['passed'] else 'FAILED'} — {args.report}")
     return 0 if record["passed"] else 1

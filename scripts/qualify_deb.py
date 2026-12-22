@@ -479,7 +479,7 @@ def qualify_attempts(report: Report, work: Path, feed: "Feed", old: Path, new: P
     run(["dpkg", "--purge", "refinix"])
 
 
-def qualify_real(report: Report, deb: Path):
+def qualify_real(report: Report, deb: Path, expected_identity: dict):
     from desktop import deb_root
     from scripts import qualify_package_launch
     fields = run(["dpkg-deb", "-f", str(deb)]).stdout
@@ -500,6 +500,8 @@ def qualify_real(report: Report, deb: Path):
         from desktop import install_check
         identity = install_check.installed_identity(PREFIX) or {}
         problem = install_check.completeness_problem(PREFIX, identity.get("version", "?"))
+        if not expected_identity or identity != expected_identity:
+            problem = "installed build identity differs from the package manifest"
         report.record("installed tree matches its file list", problem is None, problem)
         refused = run([str(PREFIX / "Refinix"), "--deb-admit", "/tmp/nothing"],
                       env={"PATH": "/usr/bin:/bin"})
@@ -532,6 +534,10 @@ def main(argv=None) -> int:
     if platform.machine() not in ("x86_64", "AMD64"):
         print("refused: the Refinix package is amd64", file=sys.stderr)
         return 2
+    from scripts import qualification_record
+    if args.real:
+        manifest = qualification_record.read(Path(f"{args.real}.manifest.json"))
+        original = qualification_record.package_entry(args.real, manifest)
     report = Report()
     host = {"os_release": Path("/etc/os-release").read_text(errors="replace"),
             "kernel": platform.release(), "dpkg": run(["dpkg", "--version"]).stdout
@@ -543,12 +549,18 @@ def main(argv=None) -> int:
             report.record("qualification ran to the end", False,
                           f"{type(exc).__name__}: {exc}")
         if args.real:
-            qualify_real(report, args.real)
-    from scripts import qualification_record
+            try:
+                qualify_real(report, args.real, manifest["embedded_identity"])
+                if qualification_record.package_entry(args.real) != original:
+                    report.record("package remained unchanged during qualification", False,
+                                  "bytes or build identity changed")
+            except Exception as exc:
+                report.record("real qualification ran to the end", False,
+                              f"{type(exc).__name__}: {exc}")
     if args.real:
         record = qualification_record.build(
             lane="linux-x64", host=host,
-            packages=[qualification_record.package_entry(args.real)],
+            packages=[original],
             checks=report.checks, commit_tested=args.commit_tested)
         ok = record["passed"]
     else:

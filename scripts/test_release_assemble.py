@@ -21,6 +21,9 @@ VERSION = "0.1.0-beta.1"
 RUN = {"headSha": COMMIT, "event": "workflow_dispatch", "workflowName": "Beta packages",
        "conclusion": "success"}
 LANE_FILES = {"macos-arm64": ("dmg", "zip"), "windows-x64": ("exe",), "linux-x64": ("deb",)}
+HOSTS = {"linux-x64": {"os_release": "Ubuntu 24.04"},
+         "windows-x64": {"platform": "Windows-11"},
+         "macos-arm64": {"first": {"macos": "15.0"}, "floor": {"macos": "14.0"}}}
 
 
 class Base(unittest.TestCase):
@@ -64,7 +67,7 @@ class Base(unittest.TestCase):
         checks = [{"check": name, "passed": True, "observed": "ok"}
                   for name in qualification_record.REQUIRED[lane]]
         record = qualification_record.build(
-            lane=lane, host={"os": "test"}, checks=checks, commit_tested=COMMIT,
+            lane=lane, host=HOSTS[lane], checks=checks, commit_tested=COMMIT,
             packages=[qualification_record.package_entry(p) for p in paths])
         record.update(changes)
         (folder / qualification_record.REPORT_NAME[lane]).write_text(json.dumps(record))
@@ -177,6 +180,69 @@ class TestUnsignedBeta(Base):
 
 
 class TestBoundQualification(Base):
+    def test_malformed_and_ambiguous_evidence_cannot_qualify(self):
+        self.full_set()
+        lane = "macos-arm64"
+        folder = self.ci / lane
+        artifact = folder / release.dmg_name(VERSION)
+        manifest = json.loads(Path(f"{artifact}.manifest.json").read_text())
+        record = self.qualify(lane)
+        checks = record["checks"]
+        packages = record["packages"]
+        qualification_record.check(record, lane, artifact, manifest)
+        for change in (
+            {"commit_tested": "d" * 40},
+            {"commit_tested": None},
+            {"host": {"first": {"macos": "15.0"}, "floor": {"macos": " "}}},
+            {"packages": {}},
+            {"packages": [*packages, packages[0]]},
+            {"packages": [*packages, None]},
+            {"packages": [*packages, {**packages[0], "name": "other.zip",
+                                      "source_commit": "d" * 40}]},
+            {"checks": [*checks, checks[0]]},
+            {"checks": [{**checks[0], "skipped": True}, *checks[1:]]},
+            {"checks": [*checks, {"check": [], "passed": True, "observed": "ok"}]},
+            {"checks": [*checks, {"check": " ", "passed": True, "observed": "ok"}]},
+            {"checks": [*checks, {"check": "extra check", "passed": True}]},
+        ):
+            with self.subTest(change=change):
+                altered = {**record, **change}
+                with self.assertRaises(qualification_record.QualificationError):
+                    qualification_record.check(altered, lane, artifact, manifest)
+                rebuilt = qualification_record.build(
+                    **{field: altered[field] for field in
+                       ("lane", "host", "packages", "checks", "commit_tested")})
+                self.assertIs(rebuilt["passed"], False)
+
+    def test_inconsistent_inventory_or_manifest_cannot_qualify(self):
+        lane = "windows-x64"
+        artifact = self.package(lane, "exe")
+        record = self.qualify(lane)
+        manifest = json.loads(Path(f"{artifact}.manifest.json").read_text())
+        for change in ({"missing": ["failed check"]}, {"required": []}):
+            with self.subTest(change=change), self.assertRaises(qualification_record.QualificationError):
+                qualification_record.check({**record, **change}, lane, artifact, manifest)
+        with self.assertRaises(qualification_record.QualificationError):
+            qualification_record.check(record, lane, artifact, {**manifest, "lane": "linux-x64"})
+
+    def test_duplicate_json_keys_are_refused(self):
+        report = self.base / "record.json"
+        report.write_text('{"passed": false, "passed": true}')
+        with self.assertRaisesRegex(qualification_record.QualificationError, "duplicate JSON key"):
+            qualification_record.read(report)
+
+    def test_public_verifier_can_observe_an_older_build_without_qualifying_it(self):
+        lane = "windows-x64"
+        artifact = self.package(lane, "exe")
+        release_record = self.qualify(lane)
+        record = qualification_record.build(
+            lane=lane, host=release_record["host"], packages=release_record["packages"],
+            checks=release_record["checks"], commit_tested="d" * 40, public_verification=True)
+        self.assertIs(record["passed"], True)
+        manifest = json.loads(Path(f"{artifact}.manifest.json").read_text())
+        with self.assertRaises(qualification_record.QualificationError):
+            qualification_record.check(record, lane, artifact, manifest)
+
     def test_every_published_file_needs_a_record_bound_to_its_bytes(self):
         deb_name = release.asset_name(VERSION, "linux-x64", "deb")
         cases = {
@@ -239,7 +305,7 @@ class TestRecordFormat(unittest.TestCase):
                     {"name": "app.dmg", "sha256": "b", "size": 2}]
         earlier = qualification_record.build(
             lane="macos-arm64", host={"macos": "15.0"}, packages=packages,
-            commit_tested=COMMIT, checks=[{"check": n, "passed": True}
+            commit_tested=COMMIT, checks=[{"check": n, "passed": True, "observed": "ok"}
                 for n in qualification_record.REQUIRED["macos-arm64"]
                 if n != qualify_macos.FLOOR_CHECK])
         self.assertEqual(qualify_macos.partial_checks(earlier, packages, COMMIT), earlier["checks"])
@@ -252,13 +318,18 @@ class TestRecordFormat(unittest.TestCase):
 
     def test_a_record_passes_only_with_every_required_check_passed(self):
         names = qualification_record.REQUIRED["windows-x64"]
+        package = {"name": "setup.exe", "sha256": "a" * 64, "size": 1,
+                   "embedded_identity_sha256": "b" * 64, "source_commit": COMMIT,
+                   "shared_snapshot_digest": "e" * 64, "version": VERSION}
+        checks = [{"check": n, "passed": True, "observed": None} for n in names]
+        checks.append({"check": "extra check", "passed": True, "observed": "ok"})
         ok = qualification_record.build(
-            lane="windows-x64", host={}, packages=[], commit_tested=COMMIT,
-            checks=[{"check": n, "passed": True} for n in names])
+            lane="windows-x64", host=HOSTS["windows-x64"], packages=[package],
+            commit_tested=COMMIT, checks=checks)
         self.assertIs(ok["passed"], True)
         missing = qualification_record.build(
-            lane="windows-x64", host={}, packages=[], commit_tested=COMMIT,
-            checks=[{"check": n, "passed": True} for n in names[1:]])
+            lane="windows-x64", host=HOSTS["windows-x64"], packages=[package],
+            commit_tested=COMMIT, checks=checks[1:])
         self.assertIs(missing["passed"], False)
         self.assertEqual(missing["missing"], [names[0]])
 

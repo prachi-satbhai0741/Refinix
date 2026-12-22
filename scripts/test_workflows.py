@@ -285,6 +285,7 @@ class TestBetaPackages(unittest.TestCase):
 class TestQualificationAndPublicChecks(unittest.TestCase):
     def test_missing_reports_and_failed_mac_checks_fail_the_summary(self):
         from scripts.qualification_record import REQUIRED
+        from scripts.qualify_update_journey import OUTCOMES, inputs
         text = (WORKFLOWS / "qualify.yml").read_text()
         summary = text.split("      - name: Summarise\n", 1)[1]
         code = textwrap.dedent(summary.split("          python - <<'PY'\n", 1)[1]
@@ -292,14 +293,27 @@ class TestQualificationAndPublicChecks(unittest.TestCase):
         checks = [{"check": name, "passed": True} for name in REQUIRED["macos-arm64"]
                   if name != "packaged app starts on the oldest supported macOS runner"]
         for failure in (None, "missing journey", "failed mac check", "missing mac check",
-                        "old commit", "string pass"):
+                        "old commit", "string pass", "partial", "changed bytes", "wrong lane"):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as folder:
                 reports = Path(folder) / "reports"
                 reports.mkdir()
                 native = {"checks": [dict(c) for c in checks], "passed": False,
                           "commit_tested": "current"}
-                journey = {"checks": [{"check": "journey", "passed": True}],
-                           "passed": True, "commit_tested": "current"}
+                old = Path(folder) / "build-901" / "old.zip"
+                old.parent.mkdir()
+                old.write_bytes(b"old")
+                bundle = Path(folder) / "bundle-N1.zip"
+                bundle.write_bytes(b"new")
+                journey = {"checks": [{"check": n, "passed": True} for n in OUTCOMES.values()],
+                           "passed": True, "commit_tested": "current", "old": "N", "new": "N1",
+                           "kind": "update-journey", "lane": "macos-arm64", "complete": True,
+                           "journeys": ["update", "rollback", "interrupt"], "inputs": inputs(old, bundle)}
+                if failure == "partial":
+                    journey["journeys"].remove("interrupt")
+                elif failure == "changed bytes":
+                    bundle.write_bytes(b"different")
+                elif failure == "wrong lane":
+                    journey["lane"] = "windows-x64"
                 if failure == "failed mac check":
                     native["checks"][0]["passed"] = False
                 elif failure == "missing mac check":
@@ -313,7 +327,8 @@ class TestQualificationAndPublicChecks(unittest.TestCase):
                     (reports / "journey.json").write_text(json.dumps(journey))
                 result = subprocess.run([sys.executable, "-c", code], cwd=REPO,
                                         env={**os.environ, "Q": folder,
-                                             "LANE": "macos-arm64", "GITHUB_SHA": "current"},
+                                             "OLD": "N", "NEW": "N1", "LANE": "macos-arm64",
+                                             "GITHUB_SHA": "current"},
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode == 0, failure is None,
                                  result.stdout + result.stderr)

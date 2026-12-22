@@ -232,7 +232,7 @@ def main(argv=None) -> int:
         manifests = {}
         for path in (args.dmg, args.zip):
             beside = Path(f"{path}.manifest.json")
-            manifests[path] = json.loads(beside.read_text(encoding="utf-8")) \
+            manifests[path] = qualification_record.read(beside) \
                 if beside.is_file() else None
         identity = packaged_identity(args.zip)
         if (not isinstance(identity, dict) or not identity.get("version")
@@ -243,7 +243,7 @@ def main(argv=None) -> int:
                                          or manifest.get("embedded_identity") != identity):
                 raise qualification_record.QualificationError("manifest and embedded identity differ")
         packages = [qualification_record.package_entry(p, identity=identity) for p in manifests]
-        earlier = json.loads(args.merge.read_text(encoding="utf-8")) if args.merge else {}
+        earlier = qualification_record.read(args.merge) if args.merge else {}
         report = Report(partial_checks(earlier, packages, args.commit_tested) if args.floor else [])
     except (OSError, ValueError, KeyError, zipfile.BadZipFile,
             qualification_record.QualificationError) as exc:
@@ -269,7 +269,8 @@ def main(argv=None) -> int:
     record = qualification_record.build(
         lane="macos-arm64", host=hosts,
         packages=packages,
-        checks=report.checks, commit_tested=args.commit_tested)
+        checks=report.checks, commit_tested=args.commit_tested,
+        public_verification=args.expect_version is not None)
     if not args.floor:
         # A first run alone is never the release record: the floor check is
         # required, so `passed` stays False until the floor run completes it.

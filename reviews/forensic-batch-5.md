@@ -1,6 +1,10 @@
 # Batch 5 · Sandbox and worker remediation
 
-Local changes on `sahil` over PR #103 at `f5f62528928382d25a66f4ae9d4af5c455460741`. The [plan](forensic-plan.md) separates the Ubuntu sandbox from optional mesh deployment. This checkpoint covers the two standalone findings and 23 further worker and cross-component findings. The [original worker chapter](forensic-workers.md) retains the baseline failure analysis.
+The original patch was prepared on `sahil` over PR #103 at `f5f62528928382d25a66f4ae9d4af5c455460741`. The [plan](forensic-plan.md) separates the Ubuntu sandbox from optional mesh deployment. This checkpoint covers the two standalone findings and 23 further worker and cross-component findings. The [original worker chapter](forensic-workers.md) retains the baseline failure analysis.
+
+## PR #104 follow-up
+
+Merged at `e6903272198956dd8f8c2a5533b1bc88ce6f19ab`. The three-file cleanup removed a duplicate serialization decorator, initialized stream state and restored a bounded 4 KiB cancellation response read. Its pre-merge LF diff SHA-256 was `1f1514d30a1c06ab2042e0909dae700c252ac297fbff6ebc9978d86786f6df01`. All 82 dispatch and 23 remote Code tests passed. The 2,749 unique outcomes after retries included 2,673 passes, 75 skips and one failure. The four-second silent cancellation assertion also failed on the unchanged pre-merge baseline. That historical result stays separate from the [Batch 6 rerun](forensic-batch-6.md#clean-lf-verification).
 
 ## Standalone Ubuntu
 
